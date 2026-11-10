@@ -18,3 +18,35 @@ add_link_options(-pthread)
 
 add_subdirectory(hal)
 add_subdirectory(app)
+
+# Motion track: standalone accelerometer test (has its own main, kept out of app/)
+add_executable(accel_test
+    test/accel_test.c
+    hal/src/adc.c
+    hal/src/accel.c
+)
+target_include_directories(accel_test PRIVATE ${CMAKE_SOURCE_DIR}/hal/include)
+target_link_libraries(accel_test m)
+
+add_executable(accel_calibrate
+    test/accel_calibrate.c
+    hal/src/adc.c
+    hal/src/accel.c
+)
+target_include_directories(accel_calibrate PRIVATE ${CMAKE_SOURCE_DIR}/hal/include)
+target_link_libraries(accel_calibrate m)
+
+# Motion track: motion thread test (velocity, tilt, CSV logging)
+add_executable(motion_test
+    test/motion_test.c
+    app/src/motion.c
+    app/src/shared_state.c
+    hal/src/adc.c
+    hal/src/accel.c
+    hal/src/timing.c
+)
+target_include_directories(motion_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/hal/include
+    ${CMAKE_SOURCE_DIR}/app/include
+)
+target_link_libraries(motion_test m pthread)
