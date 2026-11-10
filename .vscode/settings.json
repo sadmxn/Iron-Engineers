@@ -1,0 +1,8 @@
+{
+    "cmake.configureOnOpen": false,
+    "C_Cpp.default.includePath": [
+        "${workspaceFolder}/hal/include",
+        "${workspaceFolder}/app/include"
+    ],
+    "C_Cpp.default.cStandard": "c11"
+}
