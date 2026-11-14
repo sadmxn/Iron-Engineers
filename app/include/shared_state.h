@@ -10,12 +10,13 @@
 
 #include <stdbool.h>
 
-typedef enum {
-    ZONE_UNKNOWN = 0,
-    ZONE_RACK,
-    ZONE_MIDDLE,
-    ZONE_CHEST
-} BarZone;
+// BarZone (ZONE_UNKNOWN / ZONE_ABOVE_RACK / ZONE_MID / ZONE_BELOW_CHEST) comes
+// from Sadman's vision module, so vision results go into shared state as-is.
+#include "vision.h"
+
+#ifdef __cplusplus
+extern "C" {   // so C++ code (vision.cpp) can call these too
+#endif
 
 typedef enum {
     SESSION_IDLE = 0,    // racked, waiting for unrack
@@ -92,5 +93,9 @@ typedef struct {
 
 void SharedState_setLastSet(const SetSummary *in);                    // Carter
 void SharedState_getLastSet(SetSummary *out);                         // menu
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

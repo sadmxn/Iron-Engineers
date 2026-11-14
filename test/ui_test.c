@@ -53,7 +53,7 @@ static void runScript(void)
     printf("Screen: BENCH READY / big READY\n");
 
     if (!at(3)) return;
-    SharedState_setVision(ZONE_MIDDLE, 20.0);
+    SharedState_setVision(ZONE_MID, 20.0);
     SharedState_setMarkersVisible(true);
     SharedState_setMotion(0.0, 1.2);
     SharedState_setSessionMode(SESSION_ACTIVE);
@@ -72,13 +72,13 @@ static void runScript(void)
     expect("line 2 shows ! SLOW (highlighted)");
 
     if (!at(16)) return;
-    SharedState_setVision(ZONE_MIDDLE, 34.0);
+    SharedState_setVision(ZONE_MID, 34.0);
     SharedState_setWarnings(false, true, false);
     printf("Arch 34 deg");
     expect("line 2 shows ! ARCH, Arch 34.0 deg");
 
     if (!at(19)) return;
-    SharedState_setVision(ZONE_MIDDLE, 22.0);
+    SharedState_setVision(ZONE_MID, 22.0);
     SharedState_setMotion(0.3, 6.5);
     SharedState_setWarnings(true, false, false);
     printf("Tilt 6.5 deg");
@@ -92,7 +92,7 @@ static void runScript(void)
 
     if (!at(25)) return;
     SharedState_setMarkersVisible(true);
-    SharedState_setVision(ZONE_CHEST, 21.0);
+    SharedState_setVision(ZONE_BELOW_CHEST, 21.0);
     printf("Bar resting on chest, not moving... (alarm in 3 s)\n");
 
     if (!at(28)) return;
@@ -101,12 +101,12 @@ static void runScript(void)
     expect("whole screen flashes, big PINNED!");
 
     if (!at(33)) return;
-    SharedState_setVision(ZONE_MIDDLE, 21.0);
+    SharedState_setVision(ZONE_MID, 21.0);
     SharedState_setSessionMode(SESSION_ACTIVE);
     printf("Bar lifted off chest: flashing stops, back to LIFTING\n");
 
     if (!at(35)) return;
-    SharedState_setVision(ZONE_RACK, 21.0);
+    SharedState_setVision(ZONE_ABOVE_RACK, 21.0);
     SharedState_setSessionMode(SESSION_DONE);
     printf("Racked");
     expect("SET DONE - SAVED, big REPS 5");
