@@ -1,5 +1,7 @@
 // display.c  (Aseem)
 #include "display.h"
+#include "menu.h"
+#include "hal/joystick.h"
 #include "hal/oled.h"
 #include "hal/timing.h"
 #include "shared_state.h"
@@ -9,11 +11,14 @@
 #include <stdio.h>
 #include <string.h>
 
-#define REFRESH_MS 200      // 5 Hz; also the flash rate of the pin alarm
+#define REFRESH_MS      200     // live screen redraw; also the pin alarm flash rate
+#define POLL_MS         30      // joystick polling
+#define MENU_TIMEOUT_MS 30000   // menu closes after this long with no input
 
 static pthread_t s_thread;
 static atomic_bool s_quit = false;
 static bool s_started = false;
+static bool s_useJoystick = false;
 
 // Line 0-1 are the yellow band, 2-7 the blue area.
 static void drawWarnings(int line, const BenchState *s)
@@ -92,36 +97,68 @@ static void drawDone(const BenchState *s)
     Oled_drawText(6, text);
 }
 
+static void drawLive(const BenchState *s, int64_t now)
+{
+    switch (s->session_mode) {
+    case SESSION_IDLE:      drawIdle(s);                                   break;
+    case SESSION_ACTIVE:    drawActive(s);                                 break;
+    case SESSION_PIN_ALARM: drawPinAlarm(s, (now / REFRESH_MS) % 2 == 1); break;
+    case SESSION_DONE:      drawDone(s);                                   break;
+    }
+}
+
+// Every POLL_MS: read the joystick, update the menu, and redraw when
+// something changed (menu input) or REFRESH_MS has passed (live values).
 static void *displayThread(void *arg)
 {
     (void)arg;
-    unsigned frame = 0;
     bool lastFlushOk = true;
+    bool menuWasOpen = false;
+    int64_t lastDrawMs = 0;
+    int64_t lastInputMs = 0;
+
     while (!atomic_load(&s_quit)) {
+        int64_t now = Timing_getTimeMs();
+        JoystickEvent ev = s_useJoystick ? Joystick_getEvent() : JOY_NONE;
+
         BenchState s;
         SharedState_get(&s);
+        bool lifting = (s.session_mode == SESSION_ACTIVE || s.session_mode == SESSION_PIN_ALARM);
 
-        Oled_clear();
-        switch (s.session_mode) {
-        case SESSION_IDLE:      drawIdle(&s);                     break;
-        case SESSION_ACTIVE:    drawActive(&s);                   break;
-        case SESSION_PIN_ALARM: drawPinAlarm(&s, (frame & 1) != 0); break;
-        case SESSION_DONE:      drawDone(&s);                     break;
+        if (Menu_isOpen()) {
+            if (lifting || now - lastInputMs > MENU_TIMEOUT_MS) {
+                Menu_close();
+            } else if (ev != JOY_NONE) {
+                Menu_handle(ev);
+                lastInputMs = now;
+            }
+        } else if (ev == JOY_PRESS && !lifting) {
+            Menu_open();
+            lastInputMs = now;
         }
 
-        bool ok = Oled_flush();
-        if (!ok && lastFlushOk) {
-            fprintf(stderr, "Display: OLED write failed (check SDA/SCL)\n");
+        bool menuOpen = Menu_isOpen();
+        if (ev != JOY_NONE || menuOpen != menuWasOpen || now - lastDrawMs >= REFRESH_MS) {
+            Oled_clear();
+            if (menuOpen) {
+                Menu_draw();
+            } else {
+                drawLive(&s, now);
+            }
+            bool ok = Oled_flush();
+            if (!ok && lastFlushOk) {
+                fprintf(stderr, "Display: OLED write failed (check SDA/SCL)\n");
+            }
+            lastFlushOk = ok;
+            lastDrawMs = now;
         }
-        lastFlushOk = ok;
-
-        frame++;
-        Timing_sleepMs(REFRESH_MS);
+        menuWasOpen = menuOpen;
+        Timing_sleepMs(POLL_MS);
     }
     return NULL;
 }
 
-bool Display_init(void)
+bool Display_init(bool useJoystick)
 {
     if (s_started) {
         return true;
@@ -129,9 +166,16 @@ bool Display_init(void)
     if (!Oled_init(OLED_ADDR_DEFAULT)) {
         return false;
     }
+    s_useJoystick = useJoystick && Joystick_init();
+    if (useJoystick && !s_useJoystick) {
+        fprintf(stderr, "Display: no joystick, menu disabled\n");
+    }
     atomic_store(&s_quit, false);
     if (pthread_create(&s_thread, NULL, displayThread, NULL) != 0) {
         perror("Display_init: pthread_create");
+        if (s_useJoystick) {
+            Joystick_cleanup();
+        }
         Oled_cleanup();
         return false;
     }
@@ -146,6 +190,10 @@ void Display_cleanup(void)
     }
     atomic_store(&s_quit, true);
     pthread_join(s_thread, NULL);
+    Menu_close();
+    if (s_useJoystick) {
+        Joystick_cleanup();
+    }
     Oled_cleanup();
     s_started = false;
 }

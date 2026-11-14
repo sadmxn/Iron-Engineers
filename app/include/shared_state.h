@@ -61,4 +61,36 @@ void SharedState_setWarnings(bool tilt, bool posture, bool velocityLoss); // Car
 void SharedState_setRunning(bool running);                           // main / signal handler
 bool SharedState_isRunning(void);                                    // every thread loop
 
+// --- added Nov 14: settings, changed from the joystick menu ---
+// Carter/Sadman: read these with SharedState_getSettings() when deciding the
+// pin alarm and the warnings, so the menu changes take effect live.
+typedef struct {
+    double pin_alarm_s;        // bar still in the chest zone this long -> pin alarm
+    int    velocity_loss_pct;  // rep this % slower than the set's best rep -> warning
+    double arch_limit_deg;     // arch above this -> posture warning
+    double tilt_limit_deg;     // tilt above this -> tilt warning
+} BenchSettings;
+
+#define SETTINGS_DEFAULT_PIN_ALARM_S     3.0
+#define SETTINGS_DEFAULT_VEL_LOSS_PCT    20
+#define SETTINGS_DEFAULT_ARCH_LIMIT_DEG  30.0
+#define SETTINGS_DEFAULT_TILT_LIMIT_DEG  5.0
+
+void SharedState_getSettings(BenchSettings *out);
+void SharedState_setSettings(const BenchSettings *in);                // menu
+
+// --- added Nov 14: summary of the last finished set (menu "Last set") ---
+// Carter: fill this in when a set ends (auto-standby) and call setLastSet().
+typedef struct {
+    bool   valid;          // false until the first set is finished
+    int    reps;
+    double best_mps;       // fastest rep peak velocity
+    double avg_mps;        // average rep peak velocity
+    double slowest_mps;    // slowest rep peak velocity
+    int    duration_s;     // unrack to rack
+} SetSummary;
+
+void SharedState_setLastSet(const SetSummary *in);                    // Carter
+void SharedState_getLastSet(SetSummary *out);                         // menu
+
 #endif

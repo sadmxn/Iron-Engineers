@@ -13,7 +13,17 @@ function(add_test_program NAME)
                 "$ENV{HOME}/ensc351/public/myApps/${NAME}")
 endfunction()
 
-# Aseem: OLED display module, scripted fake set
+# Aseem: display module, scripted fake set (no joystick)
 add_test_program(ui_test ui_test.c
     ${CMAKE_SOURCE_DIR}/app/src/shared_state.c
-    ${CMAKE_SOURCE_DIR}/app/src/display.c)
+    ${CMAKE_SOURCE_DIR}/app/src/display.c
+    ${CMAKE_SOURCE_DIR}/app/src/menu.c)
+
+# Aseem: joystick wiring / direction check
+add_test_program(joystick_test joystick_test.c)
+
+# Aseem: joystick menu on the OLED
+add_test_program(menu_test menu_test.c
+    ${CMAKE_SOURCE_DIR}/app/src/shared_state.c
+    ${CMAKE_SOURCE_DIR}/app/src/display.c
+    ${CMAKE_SOURCE_DIR}/app/src/menu.c)

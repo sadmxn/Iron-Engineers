@@ -6,7 +6,7 @@
 //   lines 0-1 : yellow band (header / session state)
 //   lines 2-7 : blue area   (reps, velocity, arch, menu)
 //
-// Call I2cBus_init() before Oled_init().
+// Call I2cBus_init(1) (Carter's shared I2C module) before Oled_init().
 #ifndef HAL_OLED_H
 #define HAL_OLED_H
 

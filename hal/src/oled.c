@@ -75,7 +75,7 @@ static bool sendCommands(const uint8_t *cmds, size_t n)
     }
     buf[0] = CTRL_CMD;
     memcpy(&buf[1], cmds, n);
-    return I2cBus_write(s_addr, buf, n + 1);
+    return I2cBus_writeRaw(s_addr, buf, n + 1) == 0;
 }
 
 bool Oled_init(uint8_t addr)
@@ -205,7 +205,7 @@ bool Oled_flush(void)
         memcpy(&data[1], s_fb[page], OLED_WIDTH);
 
         if (!sendCommands(window, sizeof(window))
-            || !I2cBus_write(s_addr, data, sizeof(data))) {
+            || I2cBus_writeRaw(s_addr, data, sizeof(data)) != 0) {
             return false;
         }
     }

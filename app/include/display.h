@@ -9,14 +9,19 @@
 //   PIN_ALARM : flashing "PINNED!" screen
 //   DONE      : "SET DONE - SAVED" with the set's reps and last velocity
 //
-// Call I2cBus_init() and SharedState_init() first.
-// (The joystick menu will be added here next.)
+// Joystick menu (useJoystick = true): pressing the joystick while the bar is
+// racked (IDLE or DONE) opens the menu. It closes on "Exit", after 30 s with
+// no input, or by itself the moment a lift starts, so the live screen and the
+// pin alarm are never hidden during a set.
+//
+// Call SharedState_init() and I2cBus_init(1) first; also Adc_init() if
+// useJoystick is true.
 #ifndef DISPLAY_H
 #define DISPLAY_H
 
 #include <stdbool.h>
 
-bool Display_init(void);      // starts the OLED and the redraw thread
+bool Display_init(bool useJoystick);  // starts the OLED and the display thread
 void Display_cleanup(void);   // stops the thread, blanks the OLED
 
 #endif

@@ -125,10 +125,10 @@ int main(void)
     setvbuf(stdout, NULL, _IONBF, 0);   // print immediately
 
     SharedState_init();
-    if (!I2cBus_init(I2C_BUS_DEFAULT_PATH)) {
+    if (!I2cBus_init(1)) {
         return 1;
     }
-    if (!Display_init()) {
+    if (!Display_init(false)) {
         I2cBus_cleanup();
         return 1;
     }
