@@ -2,3 +2,11 @@ build/
 *.o
 *.a
 .DS_Store
+
+# Vision: OpenCV source/build (large, rebuilt by build-opencv-arm64.sh)
+opencv/
+opencv-arm64/
+build-opencv-arm64/
+*.png
+*.avi
+__pycache__/

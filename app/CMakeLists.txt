@@ -11,3 +11,9 @@ add_custom_command(TARGET bench_analyzer POST_BUILD
         "$<TARGET_FILE:bench_analyzer>"
         "$ENV{HOME}/ensc351/public/myApps/bench_analyzer"
     COMMENT "Copying ARM executable to ~/ensc351/public/myApps")
+
+# Vision: marker tracking, zones (C++ with OpenCV, plain C header). Use as #include "vision.h"
+add_library(vision STATIC src/vision.cpp)
+target_include_directories(vision PUBLIC include)
+target_link_libraries(vision PUBLIC hal)
+target_link_libraries(bench_analyzer LINK_PRIVATE vision)
