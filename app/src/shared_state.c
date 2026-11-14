@@ -12,6 +12,8 @@ void SharedState_init(void)
     pthread_mutex_lock(&s_lock);
     memset(&s_state, 0, sizeof(s_state));
     s_state.bar_height_mm = -1;
+    s_state.session_mode = SESSION_IDLE;
+    s_state.running = true;
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -23,6 +25,8 @@ void SharedState_get(BenchState *out)
     *out = s_state;
     pthread_mutex_unlock(&s_lock);
 }
+
+// ---------- original setters ----------
 
 void SharedState_setMotion(double velocity_mps, double tilt_deg)
 {
@@ -52,4 +56,51 @@ void SharedState_setRepCount(int reps)
     pthread_mutex_lock(&s_lock);
     s_state.rep_count = reps;
     pthread_mutex_unlock(&s_lock);
+}
+
+// ---------- added Nov 12 ----------
+
+void SharedState_setLastRepPeak(double peak_mps)
+{
+    pthread_mutex_lock(&s_lock);
+    s_state.last_rep_peak_mps = peak_mps;
+    pthread_mutex_unlock(&s_lock);
+}
+
+void SharedState_setMarkersVisible(bool visible)
+{
+    pthread_mutex_lock(&s_lock);
+    s_state.markers_visible = visible;
+    pthread_mutex_unlock(&s_lock);
+}
+
+void SharedState_setSessionMode(SessionMode mode)
+{
+    pthread_mutex_lock(&s_lock);
+    s_state.session_mode = mode;
+    pthread_mutex_unlock(&s_lock);
+}
+
+void SharedState_setWarnings(bool tilt, bool posture, bool velocityLoss)
+{
+    pthread_mutex_lock(&s_lock);
+    s_state.tilt_warning = tilt;
+    s_state.posture_warning = posture;
+    s_state.velocity_loss_warning = velocityLoss;
+    pthread_mutex_unlock(&s_lock);
+}
+
+void SharedState_setRunning(bool running)
+{
+    pthread_mutex_lock(&s_lock);
+    s_state.running = running;
+    pthread_mutex_unlock(&s_lock);
+}
+
+bool SharedState_isRunning(void)
+{
+    pthread_mutex_lock(&s_lock);
+    bool running = s_state.running;
+    pthread_mutex_unlock(&s_lock);
+    return running;
 }
