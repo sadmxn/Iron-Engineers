@@ -68,9 +68,14 @@ static int transfer(struct i2c_msg *msgs, unsigned int count)
 
     pthread_mutex_lock(&s_mutex);
     int result = -1;
-    if (s_fd >= 0 && ioctl(s_fd, I2C_RDWR, &xfer) >= 0)
+    if (s_fd >= 0)
     {
-        result = 0;
+        if (ioctl(s_fd, I2C_RDWR, &xfer) >= 0) {
+            result = 0;
+        }
+        else {
+            perror("I2cBus transfer: the ioctl I2C_RDWR failed");
+        }
     }
     pthread_mutex_unlock(&s_mutex);
     return result;
