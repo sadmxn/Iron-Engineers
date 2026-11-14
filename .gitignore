@@ -10,3 +10,5 @@ build-opencv-arm64/
 *.png
 *.avi
 __pycache__/
+opencv-arm64/
+opencv-arm64.tgz
