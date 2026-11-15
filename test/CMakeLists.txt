@@ -27,3 +27,6 @@ add_test_program(menu_test menu_test.c
     ${CMAKE_SOURCE_DIR}/app/src/shared_state.c
     ${CMAKE_SOURCE_DIR}/app/src/display.c
     ${CMAKE_SOURCE_DIR}/app/src/menu.c)
+
+# Carter: shared I2C bus check, reads the VL53L1X model ID (expect 0xEA 0xCC)
+add_test_program(i2c_test i2c_test.c)
