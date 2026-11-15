@@ -58,6 +58,10 @@ Tested at 29 fps and 2.7 ms of processing per frame.
 `v4l-utils`), and `tools/make_test_clip.py` makes a synthetic marker video for
 testing without a camera.
 
+### Display test (OLED)
+    sudo ./ui_test
+    # about 42 s scripted fake set that shows every screen
+
 ## Wiring so far
 | Part       | Pin / port                                   |
 |------------|----------------------------------------------|
@@ -65,6 +69,7 @@ testing without a camera.
 | START      | GPIO6, header pin 31 to GND                  |
 | Webcam     | USB-A (UGREEN 2K, used at 640x480 YUYV)      |
 | Ring light | separate USB charger, lens in centre of ring |
+| OLED       | VCC pin 1 (3.3 V), GND pin 6, SDA pin 3, SCL pin 5 (`/dev/i2c-1`, 0x3C) |
 
 ## Owners
 Shawn (motion), Sadman (vision), Carter (safety and session), Aseem (UI and integration).
@@ -78,4 +83,10 @@ Work on your own branch, merge to `main` only when it builds.
   tools/vision_test.py, tools/make_test_clip.py, build-opencv-arm64.sh and
   aarch64-toolchain.cmake: written with AI assistance (Claude), reviewed, tested on
   the BeagleY-AI and integrated by Sadman.
+- hal/src/i2c_bus.c, oled.c, app/src/display.c, test/ui_test.c, their headers,
+  test/CMakeLists.txt and the Nov 13 additions to app/shared_state.*: written with AI
+  assistance (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
+
+## Running on boot (systemd service + watchdog)
+See deploy/README.md. Short version (board): `sudo sh ~/bench_deploy/install.sh` installs and starts it. Run `sudo systemctl stop bench_analyzer` before running any test program.
