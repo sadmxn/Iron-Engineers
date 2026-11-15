@@ -20,8 +20,13 @@
 #define DISPLAY_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 bool Display_init(bool useJoystick);  // starts the OLED and the display thread
 void Display_cleanup(void);   // stops the thread, blanks the OLED
+
+// Goes up by one every pass of the display thread (about 30 times a second).
+// main.c watches it: if it stops changing, the thread is stuck.
+uint32_t Display_getLoopCount(void);
 
 #endif

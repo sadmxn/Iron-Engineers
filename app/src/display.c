@@ -17,6 +17,7 @@
 
 static pthread_t s_thread;
 static atomic_bool s_quit = false;
+static atomic_uint s_loopCount = 0;     // heartbeat for main.c's watchdog check
 static bool s_started = false;
 static bool s_useJoystick = false;
 
@@ -153,6 +154,7 @@ static void *displayThread(void *arg)
             lastDrawMs = now;
         }
         menuWasOpen = menuOpen;
+        atomic_fetch_add(&s_loopCount, 1);
         Timing_sleepMs(POLL_MS);
     }
     return NULL;
@@ -181,6 +183,11 @@ bool Display_init(bool useJoystick)
     }
     s_started = true;
     return true;
+}
+
+uint32_t Display_getLoopCount(void)
+{
+    return (uint32_t)atomic_load(&s_loopCount);
 }
 
 void Display_cleanup(void)

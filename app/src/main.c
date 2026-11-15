@@ -5,16 +5,30 @@
 //
 // Usage:  sudo ./bench_analyzer [camera] [rackLineY] [chestLineY]
 //   defaults: /dev/video1 150 220
-//   camera: lowest /dev/videoN whose name says UGREEN (see README, Vision test)
+//   camera: lowest /dev/videoN whose name says UGREEN (see README, Vision test),
+//           or "none" to run without vision
 //   rack/chest line: image rows (pixels, y grows downward) for the bar zones
 //
 // Init order matters (each header says what it needs first); cleanup runs in
 // reverse. A missing camera or display is reported and the rest keeps running.
 //
+// Runs on boot as the systemd service "bench_analyzer" (deploy/, README).
+// Watchdog: under systemd, main sends "WATCHDOG=1" once a second, but only
+// while the motion and display threads are still making progress. If the
+// program hangs, the pings stop and systemd kills and restarts it after
+// WatchdogSec. systemd in turn pets the hardware watchdog, which resets the
+// board if systemd or the kernel hangs (see service.h). Run by hand, none of
+// this is active.
+//
+// Only one copy can run at a time (lock file), so a manual run while the
+// service is running stops with a message instead of fighting over the
+// hardware.
+//
 // Carter: the session state machine, ToF and buzzer start at "SESSION" below.
 #define _POSIX_C_SOURCE 200809L
 #include "display.h"
 #include "motion.h"
+#include "service.h"
 #include "shared_state.h"
 #include "vision.h"
 #include "hal/accel.h"
@@ -22,16 +36,23 @@
 #include "hal/i2c_bus.h"
 #include "hal/timing.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define DEFAULT_CAMERA        "/dev/video1"
 #define DEFAULT_RACK_LINE_Y   150
 #define DEFAULT_CHEST_LINE_Y  220
 #define LOOP_MS               50
-#define STATUS_EVERY_MS       1000
+#define STATUS_TERMINAL_MS    1000    // status line period when run by hand
+#define STATUS_SERVICE_MS     10000   // ... and under systemd (keeps the journal small)
+#define LOCK_FILE             "/run/bench_analyzer.lock"
+#define WATCHDOG_PING_MS      1000    // ping systemd once a second while healthy
+#define STALL_MS              3000    // a thread with no progress this long is stuck
 
 static volatile sig_atomic_t s_stop = 0;
 
@@ -39,6 +60,64 @@ static void onStopSignal(int sig)
 {
     (void)sig;
     s_stop = 1;
+}
+
+// Progress check for one thread, fed with a counter that thread keeps raising.
+typedef struct {
+    const char *name;
+    uint64_t lastCount;
+    int64_t lastChangeMs;
+    bool stuck;
+} Heartbeat;
+
+// True if the counter changed within the last STALL_MS. Prints once when a
+// thread gets stuck and once if it recovers.
+static bool heartbeatOk(Heartbeat *hb, uint64_t count, int64_t nowMs)
+{
+    if (count != hb->lastCount) {
+        hb->lastCount = count;
+        hb->lastChangeMs = nowMs;
+        if (hb->stuck) {
+            printf("Health check: %s thread is running again\n", hb->name);
+            hb->stuck = false;
+        }
+        return true;
+    }
+    if (nowMs - hb->lastChangeMs < STALL_MS) {
+        return true;
+    }
+    if (!hb->stuck) {
+        if (Service_isWatched()) {
+            fprintf(stderr, "Health check: %s thread stuck for %d s, no more watchdog pings: "
+                    "systemd restarts bench_analyzer in about %d s unless it recovers\n",
+                    hb->name, STALL_MS / 1000, Service_watchdogTimeoutMs() / 1000);
+        } else {
+            fprintf(stderr, "Health check: %s thread stuck for %d s\n", hb->name, STALL_MS / 1000);
+        }
+        hb->stuck = true;
+    }
+    return false;
+}
+
+// Returns false if another bench_analyzer already holds the lock. The file
+// stays open (and locked) until this program exits, even if it crashes.
+static bool takeSingleInstanceLock(void)
+{
+    int fd = open(LOCK_FILE, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        fprintf(stderr, "Note: can't open %s (%s), skipping the already-running check\n",
+                LOCK_FILE, strerror(errno));
+        return true;
+    }
+    struct flock fl;
+    memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    if (fcntl(fd, F_SETLK, &fl) != 0) {
+        close(fd);
+        return false;
+    }
+    return true;
 }
 
 static const char *zoneName(BarZone z)
@@ -92,6 +171,14 @@ int main(int argc, char *argv[])
     sigaction(SIGTERM, &sa, NULL);
     setvbuf(stdout, NULL, _IOLBF, 0);   // one line at a time (systemd journal)
 
+    if (!takeSingleInstanceLock()) {
+        fprintf(stderr, "bench_analyzer is already running (probably the service).\n"
+                "Stop it first:  sudo systemctl stop bench_analyzer\n");
+        return 1;
+    }
+    bool underService = !isatty(STDOUT_FILENO);
+    int statusEveryMs = underService ? STATUS_SERVICE_MS : STATUS_TERMINAL_MS;
+
     printf("Bench Press Analyzer starting (camera %s, rack line %.0f, chest line %.0f)\n",
            camera, rackLineY, chestLineY);
 
@@ -114,9 +201,12 @@ int main(int argc, char *argv[])
         .source = camera, .width = 640, .height = 480, .fps = 30,
         .exposure100us = 50, .threshold = 150, .minArea = 10, .maxArea = 5000,
     };
-    bool haveVision = (vision_init(&visionCfg) == 0);
+    bool wantVision = (strcmp(camera, "none") != 0);
+    bool haveVision = wantVision && (vision_init(&visionCfg) == 0);
     if (haveVision) {
         vision_setZones(rackLineY, chestLineY);
+    } else if (!wantVision) {
+        printf("Camera: none, running without vision\n");
     } else {
         fprintf(stderr, "Camera %s not available: running without vision\n", camera);
     }
@@ -127,9 +217,23 @@ int main(int argc, char *argv[])
     // 6. Display + joystick menu (Aseem) last, so it shows a fully started system
     bool haveDisplay = haveI2c && Display_init(true);
 
-    printf("Running. Ctrl+C (or systemctl stop) to quit.\n");
+    // 7. Tell systemd start-up is done (Type=notify) and report the watchdog
+    Service_ready();
+    bool watched = Service_isWatched();
+    if (watched) {
+        printf("Watchdog: on, systemd restarts bench_analyzer after %d s without a ping\n",
+               Service_watchdogTimeoutMs() / 1000);
+    } else {
+        printf("Watchdog: off (not started by the systemd service)\n");
+    }
+
+    printf("Running. Ctrl+C (or systemctl stop) to quit. Status every %d s.\n",
+           statusEveryMs / 1000);
     int64_t startMs = Timing_getTimeMs();
     int64_t nextStatusMs = startMs;
+    int64_t nextPingMs = startMs;
+    Heartbeat motionHb = { .name = "motion", .lastChangeMs = startMs };
+    Heartbeat displayHb = { .name = "display", .lastChangeMs = startMs };
     while (!s_stop) {
         if (haveVision) {
             VisionState v;
@@ -144,15 +248,31 @@ int main(int argc, char *argv[])
         }
 
         int64_t nowMs = Timing_getTimeMs();
+
+        // Ping systemd only while every thread is still making progress.
+        // (This loop running at all shows main itself isn't stuck.)
+        MotionStatus motion;
+        Motion_getStatus(&motion);
+        bool healthy = heartbeatOk(&motionHb, motion.sampleCount, nowMs);
+        if (haveDisplay) {
+            healthy = heartbeatOk(&displayHb, Display_getLoopCount(), nowMs) && healthy;
+        }
+        // SESSION (Carter): add a heartbeat for the session thread here too.
+        if (watched && healthy && nowMs >= nextPingMs) {
+            Service_ping();
+            nextPingMs = nowMs + WATCHDOG_PING_MS;
+        }
+
         if (nowMs >= nextStatusMs) {
             printStatus(startMs, haveVision);
-            nextStatusMs += STATUS_EVERY_MS;
+            nextStatusMs += statusEveryMs;
         }
         Timing_sleepMs(LOOP_MS);
     }
 
     // Shut down in reverse order
     printf("Shutting down...\n");
+    Service_stopping();
     SharedState_setRunning(false);
     if (haveDisplay) {
         Display_cleanup();

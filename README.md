@@ -87,3 +87,6 @@ Work on your own branch, merge to `main` only when it builds.
   test/CMakeLists.txt and the Nov 13 additions to app/shared_state.*: written with AI
   assistance (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
+
+## Running on boot (systemd service + watchdog)
+See deploy/README.md. Short version (board): `sudo sh ~/bench_deploy/install.sh` installs and starts it. Run `sudo systemctl stop bench_analyzer` before running any test program.

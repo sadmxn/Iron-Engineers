@@ -27,3 +27,6 @@ add_test_program(menu_test menu_test.c
     ${CMAKE_SOURCE_DIR}/app/src/shared_state.c
     ${CMAKE_SOURCE_DIR}/app/src/display.c
     ${CMAKE_SOURCE_DIR}/app/src/menu.c)
+
+# Aseem: hardware watchdog check (only before install.sh, see deploy/README.md)
+add_test_program(watchdog_test watchdog_test.c)
