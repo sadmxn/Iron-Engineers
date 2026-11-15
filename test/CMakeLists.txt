@@ -30,3 +30,6 @@ add_test_program(menu_test menu_test.c
 
 # Carter: shared I2C bus check, reads the VL53L1X model ID (expect 0xEA 0xCC)
 add_test_program(i2c_test i2c_test.c)
+
+# Carter: VL53L1X distance readings through the ULD driver
+add_test_program(tof_test tof_test.c)
