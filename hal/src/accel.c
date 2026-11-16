@@ -15,11 +15,11 @@
 // Average a few conversions per reading to cut noise.
 #define SAMPLES_PER_READ 4
 
-// Calibrated Nov 9 with test/accel_calibrate (6-position, still-averaged).
-// Rerun accel_calibrate if the sensor or wiring changes.
+// Calibrated Nov 15 from steady accel_test readings (X, Z up/down; Y down, Y sensitivity from Nov 9).
 static const AccelCalibration DEFAULT_CALIBRATION = {
-    .offset     = { 2029.3, 2016.8, 2069.9 },
-    .countsPerG = { 415.1, 420.3, 410.2 },
+    .offset     = { 2021.7, 2025.8, 2083.8 },
+    .countsPerG = { 415.0, 414.8, 432.4 },
+
 };
 
 #define RAD_TO_DEG 57.29577951308232
