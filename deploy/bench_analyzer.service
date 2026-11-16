@@ -1,0 +1,39 @@
+# systemd service for the Smart Bench Press Analyzer (ENSC 351, The Iron Engineers)
+# Installed to /etc/systemd/system/ by deploy/install.sh. Starts on boot and
+# restarts the program if it exits, crashes, or hangs (no "WATCHDOG=1" ping
+# for WatchdogSec). systemd itself pets the hardware watchdog
+# (deploy/10-bench-watchdog.conf), which resets the board if systemd or the
+# kernel hangs.
+#
+#   sudo systemctl status bench_analyzer      is it running?
+#   journalctl -u bench_analyzer -f           live output (Ctrl+C to leave)
+#   sudo systemctl stop bench_analyzer        stop (until next boot)
+#   sudo systemctl disable bench_analyzer     don't start on boot
+
+[Unit]
+Description=Smart Bench Press Analyzer (Iron Engineers)
+After=local-fs.target systemd-udevd.service systemd-modules-load.service
+# Never give up restarting: this is a safety device.
+StartLimitIntervalSec=0
+
+[Service]
+# bench_analyzer sends READY=1 when start-up is done, then WATCHDOG=1 every
+# second while its threads are healthy (app/src/service.c).
+Type=notify
+NotifyAccess=main
+WatchdogSec=10
+# Defaults; /etc/default/bench_analyzer overrides them.
+Environment=CAMERA=/dev/video1 RACK_LINE_Y=150 CHEST_LINE_Y=220
+EnvironmentFile=-/etc/default/bench_analyzer
+# At boot, give the I2C, SPI and camera device files up to 10 s to appear
+# (CAMERA=none skips the camera).
+ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e /dev/i2c-1 ] && [ -e /dev/spidev0.0 ] && { [ -e ${CAMERA} ] || [ "${CAMERA}" = none ]; } && exit 0; sleep 0.5; done; echo "bench_analyzer: some devices are missing, starting anyway"; exit 0'
+ExecStart=/usr/local/bin/bench_analyzer ${CAMERA} ${RACK_LINE_Y} ${CHEST_LINE_Y}
+TimeoutStartSec=60
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

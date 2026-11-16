@@ -1,0 +1,12 @@
+# Settings for the bench_analyzer service (installed as /etc/default/bench_analyzer).
+# After editing:  sudo systemctl restart bench_analyzer
+
+# Camera device. A USB webcam can move between /dev/video0, video1, ... across
+# boots; a fixed name from  ls /dev/v4l/by-id/  is safer, e.g.
+# CAMERA=/dev/v4l/by-id/usb-UGREEN_...-video-index0
+# CAMERA=none runs without the camera (and skips the 10 s wait for it at start).
+CAMERA=/dev/video1
+
+# Zone lines: image rows in pixels (y grows downward)
+RACK_LINE_Y=150
+CHEST_LINE_Y=220

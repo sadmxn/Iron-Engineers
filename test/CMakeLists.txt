@@ -33,3 +33,5 @@ add_test_program(i2c_test i2c_test.c)
 
 # Carter: VL53L1X distance readings through the ULD driver
 add_test_program(tof_test tof_test.c)
+# Aseem: hardware watchdog check (only before install.sh, see deploy/README.md)
+add_test_program(watchdog_test watchdog_test.c)
