@@ -8,6 +8,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_options(-Wall -Werror -Wpedantic -Wextra)
 add_compile_options(-fdiagnostics-color)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Address sanitizer (comment out for faster code or if libasan is missing on the board)
 add_compile_options(-fsanitize=address)
