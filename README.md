@@ -179,4 +179,6 @@ Work on your own branch, merge to `main` only when it builds. New work starts fr
   test/joystick_test.c, menu_test.c, watchdog_test.c, their headers, the files in
   deploy/ and the Nov 14 additions to app/shared_state.*: written with AI assistance
   (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
+- hal/src/tof.c, hal/include/hal/tof.h, hal/src/vl53l1x/vl53l1_platform.c (Linux platform functions), test/i2c_test.c and test/tof_test.c: written by Carter, with design guidance and code review from AI (Claude). Tested on the BeagleY-AI with the VL53L1X.
+- hal/src/vl53l1x/ and hal/include/vl53l1x/ (except the platform functions above): ST VL53L1X Ultra Lite Driver (STSW-IMG009 v3.5.5), STMicroelectronics, BSD open source licence SLA0103 (see hal/src/vl53l1x/LICENSE_ST.txt). Used unchanged.
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
