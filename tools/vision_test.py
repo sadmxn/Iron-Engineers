@@ -17,6 +17,36 @@ import sys
 import time
 
 import cv2
+import numpy as np
+
+from dataclasses import dataclass
+
+
+@dataclass
+class Params:
+    """Marker detection settings. Roles: red tape = bar, white tape = rack, white dots = back."""
+    min_area: int = 2         # px; a bright speck smaller than this is sensor noise
+    max_area: int = 150       # px; a solid blob bigger than this is glare or a lamp, not a dot
+    group_px: int = 15        # dots closer than this belong to the same marker
+    min_dots: int = 1         # dots needed for a marker...
+    min_group_area: int = 8   # ...and total px needed, so lone noise specks are dropped
+    red_ratio: float = 1.5    # red: R at least this many times max(G, B)...
+    red_margin: int = 40      # ...and at least this much brighter than max(G, B)
+    dot_size: int = 25        # px; a white marker no wider than this is a dot (back), wider = tape (rack)
+    clip: int = 250           # every channel above this = clipped to white, colour lost
+
+
+@dataclass
+class Marker:
+    x: float
+    y: float
+    area: int                 # total px of its dots
+    dots: int                 # number of dots grouped into it
+    extent: float             # width of the group in px
+    bgr: tuple                # mean colour of its pixels
+    color: str                # "red" or "white"
+    role: str                 # "bar", "rack" or "back"
+    clipped: bool             # all channels saturated: colour cannot be trusted
 
 
 def lock_exposure(dev, exposure_100us):
@@ -47,25 +77,96 @@ def lock_exposure(dev, exposure_100us):
     return False
 
 
-def find_markers(gray, thresh, min_area=10, max_area=5000):
-    """Return [(x, y, area), ...] for bright spots in a grayscale frame."""
-    _, binary = cv2.threshold(gray, thresh, 255, cv2.THRESH_BINARY)
-    n, _, stats, centroids = cv2.connectedComponentsWithStats(binary, connectivity=8)
-    blobs = []
-    for i in range(1, n):                       # label 0 is the background
-        area = int(stats[i, cv2.CC_STAT_AREA])
-        if min_area <= area <= max_area:        # drop noise and big reflections
-            blobs.append((float(centroids[i, 0]), float(centroids[i, 1]), area))
-    return blobs
+def bright_image(frame):
+    """Brightest colour channel per pixel, so red tape counts as bright as white tape."""
+    return frame.max(axis=2) if frame.ndim == 3 else frame
+
+
+def find_dots(frame, thresh, p=Params()):
+    """Return ([(x, y, area, b, g, r), ...], mask) for small bright dots.
+
+    Retroreflective tape is made of tiny prism cells, so at a short exposure each piece of
+    tape shows up as a patch of separate dots. Blobs bigger than p.max_area (glare from the
+    ring light on a shiny surface, room lights) are rejected.
+    """
+    bright = bright_image(frame)
+    _, binary = cv2.threshold(bright, thresh, 255, cv2.THRESH_BINARY)
+    n, labels, stats, centroids = cv2.connectedComponentsWithStats(binary, connectivity=8)
+    areas = stats[:, cv2.CC_STAT_AREA]
+    keep = (areas >= p.min_area) & (areas <= p.max_area)
+    keep[0] = False                              # label 0 is the background
+    mask = (keep[labels] * 255).astype(np.uint8)
+    flat = labels.ravel()
+    if frame.ndim == 3:                          # mean colour of each component
+        sums = [np.bincount(flat, weights=frame[:, :, c].ravel(), minlength=n) for c in range(3)]
+    else:
+        g = np.bincount(flat, weights=frame.ravel(), minlength=n)
+        sums = [g, g, g]
+    dots = []
+    for i in np.nonzero(keep)[0]:
+        a = int(areas[i])
+        dots.append((float(centroids[i, 0]), float(centroids[i, 1]), a,
+                     sums[0][i] / a, sums[1][i] / a, sums[2][i] / a))
+    return dots, mask
+
+
+def classify(x, y, area, count, extent, b, g, r, p):
+    """Label one marker: red = bar; white and small = back dot; white and large = rack tape."""
+    other = max(b, g)
+    clipped = min(b, g, r) >= p.clip
+    red = (not clipped) and r >= p.red_ratio * other and r - other >= p.red_margin
+    color = "red" if red else "white"
+    role = "bar" if red else ("back" if extent <= p.dot_size else "rack")
+    return Marker(x, y, area, count, extent, (b, g, r), color, role, clipped)
+
+
+def group_dots(dots, shape, p=Params()):
+    """Group dots closer than p.group_px into markers, each labelled with colour and role."""
+    if not dots:
+        return []
+    canvas = np.zeros(shape[:2], np.uint8)
+    radius = max(1, p.group_px // 2)
+    for d in dots:                               # dots within group_px of each other overlap
+        cv2.circle(canvas, (round(d[0]), round(d[1])), radius, 255, -1)
+    _, labels = cv2.connectedComponents(canvas, connectivity=8)
+    groups = {}
+    for d in dots:
+        groups.setdefault(int(labels[round(d[1]), round(d[0])]), []).append(d)
+    markers = []
+    for members in groups.values():
+        total = sum(d[2] for d in members)
+        if len(members) < p.min_dots or total < p.min_group_area:
+            continue
+        cx = sum(d[0] * d[2] for d in members) / total
+        cy = sum(d[1] * d[2] for d in members) / total
+        b, g, r = (sum(d[3 + c] * d[2] for d in members) / total for c in range(3))
+        xs, ys = [d[0] for d in members], [d[1] for d in members]
+        dot_w = 2 * (max(d[2] for d in members) / np.pi) ** 0.5
+        extent = max(max(xs) - min(xs), max(ys) - min(ys)) + dot_w
+        markers.append(classify(cx, cy, total, len(members), extent, b, g, r, p))
+    return markers
+
+
+def detect_markers(frame, thresh, p=Params()):
+    """Return (markers, dots, mask) for one frame."""
+    dots, mask = find_dots(frame, thresh, p)
+    return group_dots(dots, frame.shape, p), dots, mask
+
+
+def pick_bar(markers):
+    """The bar is the biggest red marker."""
+    reds = [m for m in markers if m.role == "bar"]
+    return max(reds, key=lambda m: (m.dots, m.area)) if reds else None
 
 
 def save_overlay(frame, blobs, bar, thresh):
     cv2.imwrite("raw.png", frame)
     overlay = frame.copy()
-    for x, y, _ in blobs:
-        cv2.circle(overlay, (round(x), round(y)), 8, (0, 255, 0), 2)
+    colors = {"bar": (0, 0, 255), "rack": (255, 255, 255), "back": (0, 255, 255)}
+    for m in blobs:
+        cv2.circle(overlay, (round(m.x), round(m.y)), 8, colors[m.role], 2)
     if bar:
-        p = (round(bar[0]), round(bar[1]))
+        p = (round(bar.x), round(bar.y))
         cv2.circle(overlay, p, 14, (0, 0, 255), 2)
         cv2.putText(overlay, "bar", (p[0] + 16, p[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
                     (0, 0, 255), 2)
@@ -120,31 +221,32 @@ def main():
         frame = img
 
         t0 = time.monotonic()
-        gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        blobs = find_markers(gray, thresh)
-        # For now the bar marker is the largest bright spot; real identification comes later.
-        bar = max(blobs, key=lambda b: b[2]) if blobs else None
+        gray = bright_image(frame)
+        blobs, _, _ = detect_markers(frame, thresh)
+        bar = pick_bar(blobs)
         proc_sum += (time.monotonic() - t0) * 1000.0
         frames += 1
         window_frames += 1
-        if blobs:
+        if bar:
             hits += 1
             window_hits += 1
 
         window_sec = time.monotonic() - window_start
         if window_sec >= 1.0:
-            bar_text = f"({bar[0]:.1f}, {bar[1]:.1f}) area={bar[2]}" if bar else "none"
+            bar_text = f"({bar.x:.1f}, {bar.y:.1f}) dots={bar.dots}" if bar else "none"
+            roles = {r: sum(m.role == r for m in blobs) for r in ("rack", "back")}
             print(f"fps={window_frames / window_sec:5.1f}  proc={proc_sum / window_frames:4.1f} ms"
-                  f"  found in {100 * window_hits / window_frames:3.0f}% of frames"
+                  f"  bar found in {100 * window_hits / window_frames:3.0f}% of frames"
                   f"  peak={int(gray.max()):3d}"
-                  f"  last: markers={len(blobs):2d} bar={bar_text}")
+                  f"  last: markers={len(blobs):2d} bar={bar_text}"
+                  f" rack={roles['rack']} back={roles['back']}")
             window_start = time.monotonic()
             window_frames = window_hits = 0
             proc_sum = 0.0
 
         # Save the first frame with a marker in it, once a live camera has had 1 s to settle.
         settled = not is_camera or time.monotonic() - start >= 1.0
-        if not overlay_saved and blobs and settled:
+        if not overlay_saved and bar and settled:
             save_overlay(frame, blobs, bar, thresh)
             overlay_saved = True
 
@@ -155,7 +257,7 @@ def main():
 
     elapsed = time.monotonic() - start
     print(f"Done: {frames} frames in {elapsed:.1f} s (average {frames / elapsed:.1f} fps), "
-          f"marker found in {100 * hits / max(frames, 1):.0f}% of frames")
+          f"bar (red marker) found in {100 * hits / max(frames, 1):.0f}% of frames")
     cap.release()
 
 

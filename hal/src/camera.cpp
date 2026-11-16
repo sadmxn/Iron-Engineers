@@ -21,6 +21,7 @@ static cv::VideoCapture s_cap;
 static cv::Mat s_frame;
 static cv::Mat s_gray;
 static bool s_isCamera = false;
+static std::string s_source;          // device path, for changing exposure while running
 static std::chrono::steady_clock::duration s_filePeriod{};   // replay pacing
 static std::chrono::steady_clock::time_point s_nextFrameTime;
 
@@ -59,7 +60,7 @@ static void printControlRange(int fd, uint32_t id, const char* name)
 }
 
 // Lock the webcam to a short manual exposure so only retroreflective markers stay bright.
-static int lockExposure(const char* dev, int exposure100us)
+static int lockExposure(const char* dev, int exposure100us, bool verbose)
 {
     int fd = open(dev, O_RDWR);
     if (fd < 0) {
@@ -67,11 +68,13 @@ static int lockExposure(const char* dev, int exposure100us)
         return -1;
     }
 
-    printf("camera: controls\n");
-    printControlRange(fd, V4L2_CID_EXPOSURE_AUTO, "exposure_auto");
-    printControlRange(fd, V4L2_CID_EXPOSURE_ABSOLUTE, "exposure_absolute");
-    printControlRange(fd, V4L2_CID_GAIN, "gain");
-    printControlRange(fd, V4L2_CID_AUTO_WHITE_BALANCE, "auto_white_balance");
+    if (verbose) {
+        printf("camera: controls\n");
+        printControlRange(fd, V4L2_CID_EXPOSURE_AUTO, "exposure_auto");
+        printControlRange(fd, V4L2_CID_EXPOSURE_ABSOLUTE, "exposure_absolute");
+        printControlRange(fd, V4L2_CID_GAIN, "gain");
+        printControlRange(fd, V4L2_CID_AUTO_WHITE_BALANCE, "auto_white_balance");
+    }
 
     int rc = setControl(fd, V4L2_CID_EXPOSURE_AUTO, V4L2_EXPOSURE_MANUAL);
     if (rc == 0)
@@ -86,7 +89,8 @@ static int lockExposure(const char* dev, int exposure100us)
     int mode = -1, exposure = -1;
     getControl(fd, V4L2_CID_EXPOSURE_AUTO, &mode);
     getControl(fd, V4L2_CID_EXPOSURE_ABSOLUTE, &exposure);
-    printf("camera: exposure mode=%d (1 = manual), exposure_absolute=%d\n", mode, exposure);
+    if (verbose)
+        printf("camera: exposure mode=%d (1 = manual), exposure_absolute=%d\n", mode, exposure);
 
     close(fd);
     return rc;
@@ -95,6 +99,7 @@ static int lockExposure(const char* dev, int exposure100us)
 int camera_init(const CameraConfig* config)
 {
     s_isCamera = strncmp(config->source, "/dev/video", 10) == 0;
+    s_source = config->source;
 
     if (s_isCamera) {
         s_cap.open(config->source, cv::CAP_V4L2);
@@ -117,7 +122,7 @@ int camera_init(const CameraConfig* config)
            (fourcc >> 16) & 0xFF, (fourcc >> 24) & 0xFF, s_cap.get(cv::CAP_PROP_FPS));
 
     if (s_isCamera && config->exposure100us > 0 &&
-        lockExposure(config->source, config->exposure100us) != 0)
+        lockExposure(config->source, config->exposure100us, true) != 0)
         fprintf(stderr, "camera: warning, exposure not locked; markers may not stand out\n");
 
     if (!s_isCamera) {
@@ -131,16 +136,56 @@ int camera_init(const CameraConfig* config)
     return 0;
 }
 
-int camera_grabGray(uint8_t* buf, int bufSize, int* width, int* height, int64_t* timestampMs)
+int camera_setExposure(int exposure100us)
+{
+    if (!s_isCamera || exposure100us <= 0)
+        return -1;
+    return lockExposure(s_source.c_str(), exposure100us, false);
+}
+
+// Read the next frame into s_frame. Returns 0 on success, -1 on error, 1 at the end of a file.
+static int readFrame(int64_t* timestampMs)
 {
     if (!s_isCamera) {
         std::this_thread::sleep_until(s_nextFrameTime);
         s_nextFrameTime += s_filePeriod;
     }
-
     if (!s_cap.read(s_frame) || s_frame.empty())
         return s_isCamera ? -1 : 1;
     *timestampMs = nowMs();
+    return 0;
+}
+
+int camera_grabBgr(uint8_t* buf, int bufSize, int* width, int* height, int64_t* timestampMs)
+{
+    int rc = readFrame(timestampMs);
+    if (rc != 0)
+        return rc;
+
+    cv::Mat bgr;
+    if (s_frame.channels() == 3)
+        bgr = s_frame;
+    else
+        cv::cvtColor(s_frame, bgr, cv::COLOR_GRAY2BGR);
+    if (!bgr.isContinuous())
+        bgr = bgr.clone();
+
+    int bytes = bgr.cols * bgr.rows * 3;
+    if (bytes > bufSize) {
+        fprintf(stderr, "camera: buffer too small (%d < %d)\n", bufSize, bytes);
+        return -1;
+    }
+    memcpy(buf, bgr.data, bytes);
+    *width = bgr.cols;
+    *height = bgr.rows;
+    return 0;
+}
+
+int camera_grabGray(uint8_t* buf, int bufSize, int* width, int* height, int64_t* timestampMs)
+{
+    int rc = readFrame(timestampMs);
+    if (rc != 0)
+        return rc;
 
     if (s_frame.channels() == 1)
         s_gray = s_frame;

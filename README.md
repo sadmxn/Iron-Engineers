@@ -180,3 +180,12 @@ Work on your own branch, merge to `main` only when it builds. New work starts fr
   deploy/ and the Nov 14 additions to app/shared_state.*: written with AI assistance
   (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
+
+## Vision module
+Webcam + retroreflective markers: red tape = bar, white tape = rack, white dots = back.
+Reports the bar's zone (above rack / mid / below chest); the live tool also draws the back
+skeleton and measures the arch. Full guide: [VISION.md](VISION.md).
+
+    python3 tools/vision_live.py /dev/video0 205 21 --red-ratio 2.0      # live tuning view (VM)
+    ./vision_test /dev/video1 205 21 0 150 220 2.0                       # on the Beagle
+    # while it runs: live feed at http://192.168.7.2:8080 in the VM's browser
