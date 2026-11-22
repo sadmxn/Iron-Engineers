@@ -22,8 +22,8 @@
 // depend on sensor mount geometry can be updated later
 
 // Stage 2
-#define RACK_THRESHOLD_MM 300
-#define CHEST_THRESHOLD_MM 150
+#define RACK_THRESHOLD_MM 900 // Larsen's test 
+#define CHEST_THRESHOLD_MM 800
 
 // Stage 3 constants
 
