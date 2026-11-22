@@ -21,15 +21,20 @@
 #define GRAVITY_MPS2           9.80665
 
 // Stillness: the magnitude of acceleration barely changes over a short window.
-#define STILL_WINDOW           20       // samples (0.2 s at 100 Hz)
-#define STILL_MAX_STDDEV_G     0.015    // noise at rest is about 0.005 g
-#define STILL_MAX_DEVIATION_G  0.06     // mean |a| must be this close to 1 g
+#define STILL_WINDOW           50       // samples (0.2 s at 100 Hz)
+#define STILL_MAX_STDDEV_G     0.03    // noise at rest is about 0.005 g
+#define STILL_MAX_DEVIATION_G  0.15     // mean |a| must be this close to 1 g
 
 // Ignore tiny accelerations so noise doesn't integrate into drift.
 #define ACCEL_DEADBAND_G       0.02
 
 // While still, slowly re-learn the gravity vector (handles a tilted bar).
 #define GRAVITY_LEARN_ALPHA    0.05
+
+// If a still reading points more than ~25 degrees away from the learned gravity
+// direction (cos 25 deg = 0.9), jump straight to it instead of blending. Blending a
+// unit vector toward one pointing the opposite way never gets there.
+#define GRAVITY_SNAP_COS       0.9
 
 // Low-pass for tilt so it doesn't jump around with movement.
 #define TILT_ALPHA             0.05
@@ -38,7 +43,7 @@
 #define MAX_MOVING_TIME_MS     8000
 
 // A movement only counts if its upward peak is at least this fast.
-#define MIN_MOVEMENT_PEAK_MPS  0.10
+#define MIN_MOVEMENT_PEAK_MPS  0.25
 
 // Which accelerometer axis runs along the bar (for tilt). 0 = X, 1 = Y, 2 = Z.
 // Change this to match how the sensor is mounted on the bar.
@@ -67,6 +72,7 @@ static double magWindow[STILL_WINDOW];
 static int magIndex = 0;
 static int magFilled = 0;
 static Vec3 gravityDir = { 0.0, 0.0, 1.0 };   // unit vector, learned while still
+static bool gravityLearned = false;          // no integration until the first still period
 static double gravityMag = 1.0;               // |a| at rest, in g (absorbs calibration error)
 static Vec3 tiltFiltered = { 0.0, 0.0, 1.0 };
 static double velocity = 0.0;
@@ -167,6 +173,12 @@ static void processSample(int64_t nowMs, double dt)
         lastStillMs = nowMs;
         if (magnitude > 1e-6) {
             Vec3 unit = { a.x / magnitude, a.y / magnitude, a.z / magnitude };
+            if (!gravityLearned || vecDot(unit, gravityDir) < GRAVITY_SNAP_COS) {
+                // First still period, or the sensor was re-mounted: take this reading as-is.
+                gravityDir = unit;
+                gravityMag = magnitude;
+                gravityLearned = true;
+            }
             gravityDir.x += GRAVITY_LEARN_ALPHA * (unit.x - gravityDir.x);
             gravityDir.y += GRAVITY_LEARN_ALPHA * (unit.y - gravityDir.y);
             gravityDir.z += GRAVITY_LEARN_ALPHA * (unit.z - gravityDir.z);
@@ -176,9 +188,13 @@ static void processSample(int64_t nowMs, double dt)
             gravityDir.z /= len;
             gravityMag += GRAVITY_LEARN_ALPHA * (magnitude - gravityMag);
         }
-    } else {
-        // At rest the sensor reads +1 g pointing up, so (a . up) - 1 g is the real upward acceleration.
-        accelUpG = vecDot(a, gravityDir) - gravityMag;
+        } else if (gravityLearned) {
+        // Vertical acceleration from the MAGNITUDE of the reading: |a| - 1 g.
+        // At rest |a| = 1 g whatever way the sensor faces, so this ignores the sensor
+        // rolling or tipping as it moves (projecting onto a fixed gravity direction
+        // mistakes a 30 deg roll for real acceleration). Horizontal motion only adds a
+        // small second-order error, and bench press acceleration never reaches -1 g.
+        accelUpG = magnitude - gravityMag;
         if (fabs(accelUpG) < ACCEL_DEADBAND_G) {
             accelUpG = 0.0;
         }
@@ -264,6 +280,9 @@ void Motion_init(void)
     memset(&status, 0, sizeof(status));
     magIndex = 0;
     magFilled = 0;
+    gravityDir = (Vec3){ 0.0, 0.0, 1.0 };
+    gravityMag = 1.0;
+    gravityLearned = false;
     velocity = 0.0;
     peakUp = 0.0;
     peakDown = 0.0;

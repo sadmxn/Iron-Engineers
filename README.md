@@ -182,3 +182,12 @@ Work on your own branch, merge to `main` only when it builds. New work starts fr
 - hal/src/tof.c, hal/include/hal/tof.h, hal/src/vl53l1x/vl53l1_platform.c (Linux platform functions), test/i2c_test.c and test/tof_test.c: written by Carter, with design guidance and code review from AI (Claude). Tested on the BeagleY-AI with the VL53L1X.
 - hal/src/vl53l1x/ and hal/include/vl53l1x/ (except the platform functions above): ST VL53L1X Ultra Lite Driver (STSW-IMG009 v3.5.5), STMicroelectronics, BSD open source licence SLA0103 (see hal/src/vl53l1x/LICENSE_ST.txt). Used unchanged.
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
+
+## Vision module
+Webcam + retroreflective markers: red tape = bar, white tape = rack, white dots = back.
+Reports the bar's zone (above rack / mid / below chest); the live tool also draws the back
+skeleton and measures the arch. Full guide: [VISION.md](VISION.md).
+
+    python3 tools/vision_live.py /dev/video0 205 21 --red-ratio 2.0      # live tuning view (VM)
+    ./vision_test /dev/video1 205 21 0 150 220 2.0                       # on the Beagle
+    # while it runs: live feed at http://192.168.7.2:8080 in the VM's browser
