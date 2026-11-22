@@ -35,6 +35,10 @@
 #include "hal/adc.h"
 #include "hal/i2c_bus.h"
 #include "hal/timing.h"
+#include "session.h"
+#include "hal/tof.h"
+#include "hal/buzzer.h"
+#include "hal/buttons.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -214,6 +218,24 @@ int main(int argc, char *argv[])
     // 5. SESSION (Carter): ToF, buttons, buzzer and the session state machine
     //    start here once they are merged in.
 
+    // added nov 21st, 8:40 pm
+    bool haveTof = haveI2c && Tof_init();
+    if (!haveTof) {
+        fprintf(stderr, "ToF sensor unavailable: running without...\n");
+    }
+    bool haveBuzzer = Buzzer_init();
+    if (!haveBuzzer) {
+        fprintf(stderr, "Buzzer unavailable: running without...\n");
+    }
+    bool haveButtons = Buttons_init();
+    if (!haveButtons) {
+        fprintf(stderr, "Buttons unavailable: running without...\n");
+    }
+    bool haveSession = Session_init(haveTof, haveBuzzer, haveButtons);
+    if (!haveSession) {
+        fprintf(stderr, "Session thread failed to start...\n");
+    }
+
     // 6. Display + joystick menu (Aseem) last, so it shows a fully started system
     bool haveDisplay = haveI2c && Display_init(true);
 
@@ -234,6 +256,7 @@ int main(int argc, char *argv[])
     int64_t nextPingMs = startMs;
     Heartbeat motionHb = { .name = "motion", .lastChangeMs = startMs };
     Heartbeat displayHb = { .name = "display", .lastChangeMs = startMs };
+    Heartbeat sessionHb = { .name = "session", .lastChangeMs = startMs };
     while (!s_stop) {
         if (haveVision) {
             VisionState v;
@@ -245,6 +268,8 @@ int main(int argc, char *argv[])
             // tell the display not to trust it.
             SharedState_setVision(zone, now.arch_deg);
             SharedState_setMarkersVisible(false);   // Sadman: true once arch is real
+
+
         }
 
         int64_t nowMs = Timing_getTimeMs();
@@ -257,7 +282,9 @@ int main(int argc, char *argv[])
         if (haveDisplay) {
             healthy = heartbeatOk(&displayHb, Display_getLoopCount(), nowMs) && healthy;
         }
-        // SESSION (Carter): add a heartbeat for the session thread here too.
+        if (haveSession) {
+            healthy = heartbeatOk(&sessionHb, Session_getLoopCount(), nowMs) && healthy;
+        }
         if (watched && healthy && nowMs >= nextPingMs) {
             Service_ping();
             nextPingMs = nowMs + WATCHDOG_PING_MS;
@@ -278,6 +305,22 @@ int main(int argc, char *argv[])
         Display_cleanup();
     }
     // SESSION (Carter) cleanup goes here
+    if (haveSession){
+        Session_cleanup();
+    }
+
+    if (haveButtons){
+        Buttons_cleanup();
+    }
+
+    if (haveBuzzer){
+        Buzzer_cleanup();
+    }
+
+    if (haveTof){
+        Tof_cleanup();
+    }
+
     if (haveVision) {
         vision_cleanup();
     }
