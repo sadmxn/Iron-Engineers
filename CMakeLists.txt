@@ -29,7 +29,6 @@ message(STATUS "OpenCV ${OpenCV_VERSION} from ${OpenCV_DIR}")
 
 add_subdirectory(hal)
 add_subdirectory(app)
-add_subdirectory(tools)
 add_subdirectory(test)
 
 # Motion track: standalone accelerometer test (has its own main, kept out of app/)

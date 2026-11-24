@@ -105,17 +105,15 @@ board's video codec, not a camera):
 
 Then run, for example:
 
-    ./vision_test /dev/video1 150 50 20 150 220
-    # args: device, threshold (0-255), exposure (100 us units), seconds, rack line y, chest line y
+    ./vision_test /dev/video1 205 21 0 150 220 2.0
+    # args: device, threshold (0-255), exposure (100 us units), seconds (0 = until Ctrl+C),
+    #       rack line y, chest line y, red ratio
 
-It prints fps, processing time, marker count, bar position and zone once a second,
-and saves `overlay.png` about 3 s in. Retroreflective tape only glows when the light
-comes from the camera's position, so keep the lens in the centre of the ring light.
-Tested at 29 fps and 2.7 ms of processing per frame.
-
-`tools/vision_test.py` does the same in Python (needs `python3-opencv` and
-`v4l-utils`), and `tools/make_test_clip.py` makes a synthetic marker video for
-testing without a camera.
+Once a second it prints the bar position and zone, the rack and back marker counts and the
+arch, and it saves `overlay.png` about 3 s in. While it runs, the live feed with every
+tuning control is at `http://192.168.7.2:8080` (press `w` to save the settings to
+`vision.conf`). Retroreflective tape only glows when the light comes from the camera's
+position, so keep the lens in the centre of the ring light.
 
 ### Display, joystick and menu tests (OLED)
     sudo ./ui_test
@@ -168,9 +166,8 @@ Work on your own branch, merge to `main` only when it builds. New work starts fr
 - hal/src/gpio.c, buzzer.c, buttons.c, timing.c and their headers: written with AI
   assistance (Claude), reviewed, tested on hardware and integrated by Carter.
   To be revised.
-- hal/src/camera.cpp, app/src/vision.cpp, their headers, tools/vision_test.c,
-  tools/vision_test.py, tools/make_test_clip.py, build-opencv-arm64.sh and
-  aarch64-toolchain.cmake: written with AI assistance (Claude), reviewed, tested on
+- hal/src/camera.cpp, app/src/vision.cpp, their headers, test/vision_test.c,
+  build-opencv-arm64.sh and aarch64-toolchain.cmake: written with AI assistance (Claude), reviewed, tested on
   the BeagleY-AI and integrated by Sadman.
 - hal/src/i2c_bus.c, oled.c, app/src/display.c, test/ui_test.c, their headers,
   test/CMakeLists.txt and the Nov 13 additions to app/shared_state.*: written with AI
@@ -185,9 +182,8 @@ Work on your own branch, merge to `main` only when it builds. New work starts fr
 
 ## Vision module
 Webcam + retroreflective markers: red tape = bar, white tape = rack, white dots = back.
-Reports the bar's zone (above rack / mid / below chest); the live tool also draws the back
-skeleton and measures the arch. Full guide: [VISION.md](VISION.md).
-
-    python3 tools/vision_live.py /dev/video0 205 21 --red-ratio 2.0      # live tuning view (VM)
-    ./vision_test /dev/video1 205 21 0 150 220 2.0                       # on the Beagle
-    # while it runs: live feed at http://192.168.7.2:8080 in the VM's browser
+Reports the bar's zone (above rack / mid / below chest) and draws the back skeleton to
+measure the arch. While the vision module runs (in `bench_analyzer` or `vision_test`), its
+live feed with all tuning controls is at `http://192.168.7.2:8080` in the VM's browser;
+settings are saved to `vision.conf`. The prebuilt static OpenCV for the board is in
+`opencv-arm64/` (rebuild it with `build-opencv-arm64.sh` only if you change OpenCV).

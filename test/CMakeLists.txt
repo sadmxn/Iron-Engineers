@@ -35,3 +35,7 @@ add_test_program(i2c_test i2c_test.c)
 add_test_program(tof_test tof_test.c)
 # Aseem: hardware watchdog check (only before install.sh, see deploy/README.md)
 add_test_program(watchdog_test watchdog_test.c)
+
+# Sadman: vision module on its own (camera, markers, zones, arch, live feed on port 8080)
+add_test_program(vision_test vision_test.c)
+target_link_libraries(vision_test PRIVATE vision)

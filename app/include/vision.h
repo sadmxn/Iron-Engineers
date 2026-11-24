@@ -78,7 +78,7 @@ typedef struct {
 } VisionConfig;
 
 // Open the camera and start the vision thread (and the live feed). Returns 0 on success.
-// The live feed page has the same tuning controls as tools/vision_live.py (threshold,
+// The live feed page has the tuning controls (threshold,
 // exposure, grouping, dot size, red ratio, zone lines, views) and can save them to
 // settingsFile, so the next start uses the tuned values.
 int vision_init(const VisionConfig* config);

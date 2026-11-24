@@ -1,6 +1,5 @@
 // vision.cpp - colour-coded retroreflective marker tracking with a live, tunable browser feed.
 // Red tape = bar (zone reported), white tape = rack, white dots = back (arch measured).
-// Same detection as tools/vision_test.py, so tuning done with tools/vision_live.py carries over.
 #include "vision.h"
 #include "hal/camera.h"
 
@@ -487,7 +486,7 @@ kbd{background:#333;border-radius:3px;padding:0 4px;color:#aaa}
 </style></head><body>
 <img id="v" src="/stream" alt="live feed">
 <p>Left-click the picture: rack line &middot; Right-click: chest line &middot;
-the same keys as vision_live.py work here &middot; <span id="msg"></span></p>
+keyboard shortcuts are shown next to each button &middot; <span id="msg"></span></p>
 <table id="t"></table>
 <p><button onclick="toggle('mask')">mask view <kbd>m</kbd></button>
 <button onclick="toggle('spine')">spine lines <kbd>p</kbd></button>
