@@ -22,7 +22,7 @@ it can never be turned off. If bench_analyzer held it, every
 | File | Installed to | What it is |
 |---|---|---|
 | `bench_analyzer.service` | `/etc/systemd/system/` | the service |
-| `bench_analyzer.default` | `/etc/default/bench_analyzer` | camera and zone lines |
+| `bench_analyzer.default` | `/etc/default/bench_analyzer` | which camera to use |
 | `10-bench-watchdog.conf` | `/etc/systemd/system.conf.d/` | systemd pets the hardware watchdog |
 | `install.sh` | (run it) | installs or updates everything and restarts the service |
 
@@ -34,7 +34,9 @@ on the board (e.g. `~/bench_deploy`). Then run:
     sudo sh ~/bench_deploy/install.sh
 
 Run the same command again after every new build. Your
-`/etc/default/bench_analyzer` settings are kept.
+`/etc/default/bench_analyzer` settings are kept, and so is the camera tuning
+saved from the live feed page (`/usr/local/bin/vision.conf`, next to the
+installed program).
 
 ## Everyday commands (board)
 
