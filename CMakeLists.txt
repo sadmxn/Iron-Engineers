@@ -10,9 +10,21 @@ add_compile_options(-Wall -Werror -Wpedantic -Wextra)
 add_compile_options(-fdiagnostics-color)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Address sanitizer (comment out for faster code or if libasan is missing on the board)
-add_compile_options(-fsanitize=address)
-add_link_options(-fsanitize=address)
+# Optimised by default: this is a real-time program on a small CPU, and unoptimised code makes
+# every thread several times slower. assert() stays on. For stepping through code in gdb,
+# configure with -DBENCH_OPT=-Og.
+set(BENCH_OPT "-O2" CACHE STRING "Optimisation flags")
+add_compile_options(${BENCH_OPT} -g)
+
+# Address sanitizer: a debugging tool, off by default. It slows every memory access down and
+# keeps handing out fresh memory, so the program is 2-3x slower and timing measurements made
+# with it mean nothing. To hunt a memory bug:  cmake ... -DBENCH_ASAN=ON
+# (the board then needs libasan8: sudo apt install libasan8)
+option(BENCH_ASAN "Build with AddressSanitizer (debugging only, slow)" OFF)
+if(BENCH_ASAN)
+    add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address)
+endif()
 
 # pthreads
 add_compile_options(-pthread)
