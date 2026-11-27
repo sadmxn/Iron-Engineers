@@ -30,13 +30,13 @@ endif()
 add_compile_options(-pthread)
 add_link_options(-pthread)
 
-# OpenCV for the vision code (C++ behind C headers).
-# ARM builds use the static OpenCV made by ./build-opencv-arm64.sh (folder opencv-arm64/, not in git).
+# OpenCV, only for the vision module's live feed (drawing, JPEG/PNG encoding).
+# ARM builds use the prebuilt static OpenCV in opencv-arm64/ (made by ./build-opencv-arm64.sh).
 if(NOT OpenCV_DIR AND CMAKE_C_COMPILER MATCHES "aarch64"
    AND EXISTS "${CMAKE_SOURCE_DIR}/opencv-arm64/lib/cmake/opencv4")
     set(OpenCV_DIR "${CMAKE_SOURCE_DIR}/opencv-arm64/lib/cmake/opencv4")
 endif()
-find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs videoio)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
 message(STATUS "OpenCV ${OpenCV_VERSION} from ${OpenCV_DIR}")
 
 add_subdirectory(hal)

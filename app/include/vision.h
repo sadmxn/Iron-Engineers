@@ -1,11 +1,15 @@
-// vision.h - colour-coded marker tracking: bar zone, rack markers and back arch.
-// Runs its own thread; other modules read the newest result with vision_getLatest().
-// Implemented in C++ (OpenCV) behind a plain C interface.
+// vision.h - back arch from retroreflective dots, seen by a USB webcam from the side.
+// Runs its own low-priority thread; other modules read the newest result with
+// vision_getLatest(). Implemented in C++ behind a plain C interface.
 //
-// Markers are retroreflective tape lit by a ring light around the lens:
-//   red tape   = bar  (its zone is reported: above rack / mid / below chest)
-//   white tape = rack (fixed reference)
-//   white dots = back (ordered along the body; the arch angle is measured from them)
+// Scope: the arch only. The bar is tracked by the ToF sensor and the accelerometer, so the
+// camera no longer looks for the bar or the rack and never reports a bar zone.
+//
+// Markers: three or more white retroreflective dots down the lifter's side (shoulder, the
+// highest point of the lower back, hip), lit by the ring light around the lens. At a short
+// exposure they are the only bright things in the picture. The module finds them in the
+// brightness channel the webcam already sends (no colour conversion), orders them along the
+// body and measures how far the back is bent at its most raised dot.
 #ifndef VISION_H
 #define VISION_H
 
@@ -16,84 +20,68 @@
 extern "C" {
 #endif
 
-#define VISION_MAX_MARKERS 16  // markers = pieces of tape (bar, rack, back joints), not dots
-
-typedef enum {
-    ZONE_UNKNOWN = 0,     // zones not set yet, or bar not visible
-    ZONE_ABOVE_RACK,
-    ZONE_MID,
-    ZONE_BELOW_CHEST
-} BarZone;
-
-typedef enum {
-    MARKER_BACK = 0,      // small white marker: a joint down the side of the back
-    MARKER_RACK,          // larger white marker: tape on the rack uprights
-    MARKER_BAR            // red marker: tape on the bar
-} MarkerRole;
+#define VISION_MAX_MARKERS 16  // markers = pieces of tape, not the tiny dots a piece is made of
 
 // One piece of retroreflective tape. At short exposures tape shows up as a patch of tiny
 // dots; nearby dots are grouped into one marker.
 typedef struct {
-    float x, y;           // centre in pixels (y grows downward), area-weighted over its dots
-    int area;             // total pixels of its dots
+    float x, y;           // centre in pixels (y grows downward)
+    int area;             // bright pixels in it
     int dots;             // number of dots grouped into this marker
     float width;          // size of the marker in pixels
-    MarkerRole role;
-    bool clipped;         // pixels saturated to white: colour unreliable, lower the exposure
-    float colorRatio;     // R / max(G, B): about 1 for white, well above redRatio for red tape
+    bool isBack;          // true: the size of a back dot. false: ignored (wider than dotSizePx:
+                          // tape, leftover glare)
 } VisionMarker;
 
 typedef struct {
     int64_t timestampMs;  // CLOCK_MONOTONIC time the frame was captured
     int markerCount;
-    VisionMarker markers[VISION_MAX_MARKERS];
-    bool barValid;
-    float barX, barY;     // bar marker (the biggest red marker) in pixels
-    BarZone barZone;
-    int rackCount;        // white tape markers seen
-    int backCount;        // white dot markers seen (back joints)
-    bool archValid;       // true when at least 3 back joints are visible
-    float archDeg;        // bend of the back at its most curved joint (0 = flat)
-    float archDepthPx;    // how far that joint sits from the line joining the two end joints
+    VisionMarker markers[VISION_MAX_MARKERS];  // the back joints first, in order along the body
+    int backCount;        // dots of back-joint size seen in this frame
+    int jointCount;       // how many of them (the first in markers[]) the arch was measured on in
+                          // this frame; 0 = no measurement (a joint hidden, or fewer than 3 dots)
+    bool archValid;       // true while at least 3 back joints are (or were, up to 1 s ago) visible
+    float archDeg;        // bend of the back at its most raised joint, 0 = flat. Median of the
+                          // last few frames, so one bad frame cannot trip a warning.
+    float archDepthPx;    // how far that joint sits above the line joining the two end joints
+    bool tooBright;       // too many bright areas to analyse: lower the exposure or raise the threshold
     float fps;            // frames processed per second (updated once a second)
     float procMs;         // average processing time per frame
+    float cpuPercent;     // CPU time the vision thread uses, in % of one core
     bool cameraOk;        // false if frames stopped arriving
 } VisionState;
 
 // Fields left at 0 use the default shown in brackets.
 typedef struct {
-    const char* source;   // "/dev/video0" or a recorded video file
-    int width, height, fps;
+    const char* source;   // "/dev/video1" (or a /dev/v4l/by-id/ name); "sim" = built-in moving
+                          // test picture, no camera needed
+    int width, height;    // [640 x 480]
+    int fps;              // [30]
     int exposure100us;    // e.g. 21 = 2.1 ms; <= 0 leaves auto exposure
-    int threshold;        // 0-255 brightness cutoff, e.g. 205
+    int threshold;        // 0-255 brightness cutoff [205]
     int minArea, maxArea; // size of ONE dot in pixels [2, 150]; bigger blobs (glare) are ignored
     int groupPx;          // dots closer than this form one marker [15]
     int minDots;          // a marker needs at least this many dots [1]
-    float redRatio;       // red: R at least this many times max(G, B) [1.5]
-    int dotSizePx;        // white markers up to this wide are back dots, wider are rack [25]
+    int dotSizePx;        // markers up to this wide are back joints, wider ones are ignored [25]
     int streamPort;       // live feed for a web browser at http://<board-ip>:<port> [8080];
-                          // -1 turns it off. Runs as long as the vision module runs.
+                          // -1 turns it off. It costs nothing while no browser is connected.
     const char* settingsFile; // tuned settings saved from the live feed page and loaded at
-                          // start, overriding the values above ["vision.conf"]; "" = none
+                          // start, overriding the values above ["vision.conf" in the folder of
+                          // the running program]; "" = none
 } VisionConfig;
 
 // Open the camera and start the vision thread (and the live feed). Returns 0 on success.
-// The live feed page has the tuning controls (threshold,
-// exposure, grouping, dot size, red ratio, zone lines, views) and can save them to
-// settingsFile, so the next start uses the tuned values.
+// The live feed page has the tuning controls (threshold, exposure, grouping, dot size, search
+// window) and can save them to settingsFile, so the next start uses the tuned values.
 int vision_init(const VisionConfig* config);
 
 // Thread-safe copy of the newest result.
 void vision_getLatest(VisionState* out);
 
-// Zone lines in image pixels (y grows downward). Until this is called,
-// barZone stays ZONE_UNKNOWN.
-void vision_setZones(float rackLineY, float chestLineY);
-
 // Change the brightness threshold while running (for tuning).
 void vision_setThreshold(int threshold);
 
-// Save the next processed frame with markers, zones and the back skeleton drawn on it (PNG).
+// Save the next processed frame with the markers and the back skeleton drawn on it (PNG).
 void vision_requestOverlay(const char* path);
 
 void vision_cleanup(void);

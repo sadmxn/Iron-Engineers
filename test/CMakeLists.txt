@@ -36,6 +36,13 @@ add_test_program(tof_test tof_test.c)
 # Aseem: hardware watchdog check (only before install.sh, see deploy/README.md)
 add_test_program(watchdog_test watchdog_test.c)
 
-# Sadman: vision module on its own (camera, markers, zones, arch, live feed on port 8080)
+# Sadman: vision module on its own (camera or "sim", back dots, arch, live feed on port 8080)
 add_test_program(vision_test vision_test.c)
 target_link_libraries(vision_test PRIVATE vision)
+
+# Sadman: vision maths on synthetic pictures with known answers, plus the time one frame
+# takes on this CPU. Needs no camera; the file's first lines show how to build it on the VM.
+add_test_program(vision_selftest vision_selftest.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/vision_detect.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/vision_sim.cpp)
+target_include_directories(vision_selftest PRIVATE ${CMAKE_SOURCE_DIR}/app/src)

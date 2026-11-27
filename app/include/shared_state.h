@@ -10,13 +10,18 @@
 
 #include <stdbool.h>
 
-// BarZone (ZONE_UNKNOWN / ZONE_ABOVE_RACK / ZONE_MID / ZONE_BELOW_CHEST) comes
-// from Sadman's vision module, so vision results go into shared state as-is.
-#include "vision.h"
-
 #ifdef __cplusplus
 extern "C" {   // so C++ code (vision.cpp) can call these too
 #endif
+
+// Where the bar is. The session works it out from the ToF sensor. (This enum used
+// to live in vision.h: the camera no longer tracks the bar, only the back arch.)
+typedef enum {
+    ZONE_UNKNOWN = 0,     // no reading yet
+    ZONE_ABOVE_RACK,
+    ZONE_MID,
+    ZONE_BELOW_CHEST
+} BarZone;
 
 typedef enum {
     SESSION_IDLE = 0,    // racked, waiting for unrack
@@ -30,13 +35,13 @@ typedef struct {
     double  velocity_mps;    // motion: current concentric velocity
     double  tilt_deg;        // motion: bar tilt from gravity
     int     bar_height_mm;   // tof: distance to bar
-    BarZone bar_zone;        // vision: rack / middle / chest
-    double  arch_deg;        // vision: torso arch angle
+    BarZone bar_zone;        // unused: vision no longer reports a zone (always ZONE_UNKNOWN)
+    double  arch_deg;        // vision: back arch angle, 0 = flat
     int     rep_count;       // session
 
     // --- added Nov 12 ---
     double      last_rep_peak_mps;   // motion: peak velocity of the last finished rep
-    bool        markers_visible;     // vision: false -> don't trust arch_deg / bar_zone
+    bool        markers_visible;     // vision: false -> don't trust arch_deg
     SessionMode session_mode;        // session
     bool        tilt_warning;        // session: uneven press
     bool        posture_warning;     // session: arch out of range

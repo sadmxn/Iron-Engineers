@@ -3,11 +3,13 @@
 // result into shared state, prints one status line per second, and shuts
 // everything down cleanly on Ctrl+C or `systemctl stop` (SIGTERM).
 //
-// Usage:  sudo ./bench_analyzer [camera] [rackLineY] [chestLineY]
-//   defaults: /dev/video1 150 220
+// Usage:  sudo ./bench_analyzer [camera]
+//   default: /dev/video1
 //   camera: lowest /dev/videoN whose name says UGREEN (see README, Vision test),
-//           or "none" to run without vision
-//   rack/chest line: image rows (pixels, y grows downward) for the bar zones
+//           "none" to run without vision, or "sim" for vision's built-in test
+//           picture (no camera needed)
+//   Vision only measures the back arch; the bar zone and the reps come from
+//   the ToF sensor. (Rack/chest line arguments from older versions are ignored.)
 //
 // Init order matters (each header says what it needs first); cleanup runs in
 // reverse. A missing camera or display is reported and the rest keeps running.
@@ -46,11 +48,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #define DEFAULT_CAMERA        "/dev/video1"
-#define DEFAULT_RACK_LINE_Y   150
-#define DEFAULT_CHEST_LINE_Y  220
 #define LOOP_MS               50
 #define STATUS_TERMINAL_MS    1000    // status line period when run by hand
 #define STATUS_SERVICE_MS     10000   // ... and under systemd (keeps the journal small)
@@ -124,16 +125,6 @@ static bool takeSingleInstanceLock(void)
     return true;
 }
 
-static const char *zoneName(BarZone z)
-{
-    switch (z) {
-    case ZONE_ABOVE_RACK:  return "RACK";
-    case ZONE_MID:         return "MID";
-    case ZONE_BELOW_CHEST: return "CHEST";
-    default:               return "?";
-    }
-}
-
 static const char *modeName(SessionMode m)
 {
     switch (m) {
@@ -145,28 +136,53 @@ static const char *modeName(SessionMode m)
     return "?";
 }
 
+// CPU time the whole program (every thread) used since the previous call, as a
+// percentage of one core. The board has four, so 400 would be all of them.
+static double processCpuPercent(int64_t nowMs)
+{
+    static int64_t lastMs = 0;
+    static double lastCpuSec = 0.0;
+
+    struct rusage ru;
+    getrusage(RUSAGE_SELF, &ru);
+    double cpuSec = (double)(ru.ru_utime.tv_sec + ru.ru_stime.tv_sec)
+                  + (double)(ru.ru_utime.tv_usec + ru.ru_stime.tv_usec) / 1e6;
+    double percent = 0.0;
+    if (lastMs > 0 && nowMs > lastMs) {
+        percent = 100.0 * (cpuSec - lastCpuSec) / ((double)(nowMs - lastMs) / 1000.0);
+    }
+    lastMs = nowMs;
+    lastCpuSec = cpuSec;
+    return percent;
+}
+
 static void printStatus(int64_t startMs, bool haveVision)
 {
     BenchState s;
     SharedState_get(&s);
-    printf("[%5lld s] %-9s | reps %2d | vel %+5.2f m/s | tilt %+5.1f deg | bar %-5s",
-           (long long)((Timing_getTimeMs() - startMs) / 1000), modeName(s.session_mode),
-           s.rep_count, s.velocity_mps, s.tilt_deg, zoneName(s.bar_zone));
+    int64_t nowMs = Timing_getTimeMs();
+    printf("[%5lld s] %-9s | reps %2d | vel %+5.2f m/s | tilt %+5.1f deg | bar %4d mm",
+           (long long)((nowMs - startMs) / 1000), modeName(s.session_mode),
+           s.rep_count, s.velocity_mps, s.tilt_deg, s.bar_height_mm);
     if (haveVision) {
         VisionState v;
         vision_getLatest(&v);
-        printf(" | cam %s %4.1f fps %d markers", v.cameraOk ? "ok" : "LOST", v.fps, v.markerCount);
+        if (s.markers_visible) {
+            printf(" | arch %4.1f deg", s.arch_deg);
+        } else {
+            printf(" | arch  --     ");
+        }
+        printf(" | cam %s %4.1f fps %d dots%s", v.cameraOk ? "ok" : "LOST", v.fps, v.backCount,
+               v.tooBright ? " TOO BRIGHT" : "");
     } else {
         printf(" | cam off");
     }
-    printf("\n");
+    printf(" | cpu %3.0f%%\n", processCpuPercent(nowMs));
 }
 
 int main(int argc, char *argv[])
 {
     const char *camera = (argc > 1) ? argv[1] : DEFAULT_CAMERA;
-    float rackLineY = (argc > 2) ? (float)atof(argv[2]) : DEFAULT_RACK_LINE_Y;
-    float chestLineY = (argc > 3) ? (float)atof(argv[3]) : DEFAULT_CHEST_LINE_Y;
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
@@ -183,8 +199,11 @@ int main(int argc, char *argv[])
     bool underService = !isatty(STDOUT_FILENO);
     int statusEveryMs = underService ? STATUS_SERVICE_MS : STATUS_TERMINAL_MS;
 
-    printf("Bench Press Analyzer starting (camera %s, rack line %.0f, chest line %.0f)\n",
-           camera, rackLineY, chestLineY);
+    printf("Bench Press Analyzer starting (camera %s)\n", camera);
+    if (argc > 2) {
+        // An older service file still passes the rack and chest lines.
+        printf("Note: extra arguments ignored (vision no longer uses rack/chest lines)\n");
+    }
 
     // 1. Shared state first: every other module writes to it
     SharedState_init();
@@ -200,18 +219,18 @@ int main(int argc, char *argv[])
     Accel_init();
     Motion_init();
 
-    // 4. Vision (Sadman): camera + marker tracking thread
+    // 4. Vision (Sadman): camera + back arch thread. Same starting values as
+    //    vision_test; settings saved from the live feed page (vision.conf next
+    //    to the program) override them. Everything else uses vision's defaults.
     VisionConfig visionCfg = {
         .source = camera, .width = 640, .height = 480, .fps = 30,
-        .exposure100us = 50, .threshold = 150, .minArea = 10, .maxArea = 5000,
+        .exposure100us = 21, .threshold = 205,
     };
     bool wantVision = (strcmp(camera, "none") != 0);
     bool haveVision = wantVision && (vision_init(&visionCfg) == 0);
-    if (haveVision) {
-        vision_setZones(rackLineY, chestLineY);
-    } else if (!wantVision) {
+    if (!wantVision) {
         printf("Camera: none, running without vision\n");
-    } else {
+    } else if (!haveVision) {
         fprintf(stderr, "Camera %s not available: running without vision\n", camera);
     }
 
@@ -263,13 +282,12 @@ int main(int argc, char *argv[])
             vision_getLatest(&v);
             BenchState now;
             SharedState_get(&now);
-            BarZone zone = (v.cameraOk && v.barValid) ? v.barZone : ZONE_UNKNOWN;
-            // Arch angle isn't computed by vision yet: keep arch_deg as it is and
-            // tell the display not to trust it.
-            SharedState_setVision(zone, now.arch_deg);
-            SharedState_setMarkersVisible(false);   // Sadman: true once arch is real
-
-
+            // Arch from the back markers; keep the old value when they're not seen,
+            // and tell the display whether to trust it. Vision never sets a bar
+            // zone: the session takes that from the ToF sensor.
+            bool archOk = v.cameraOk && v.archValid;
+            SharedState_setVision(ZONE_UNKNOWN, archOk ? (double)v.archDeg : now.arch_deg);
+            SharedState_setMarkersVisible(archOk);
         }
 
         int64_t nowMs = Timing_getTimeMs();
