@@ -40,7 +40,8 @@ namespace {
 const int kVisionNice = 10;           // below the motion, session and display threads (nice 0)
 const int kGrabTimeoutMs = 250;
 const int kLostMs = 1000;             // no frames for this long: cameraOk goes false
-const int kReopenMs = 5000;           // how often a lost camera is tried again
+const int kReopenMs = 5000;           // a lost camera is tried again after this long, then
+const int kReopenMaxMs = 60000;       // ... after twice as long each time, up to this
 
 VisionConfig s_config;                // fixed settings, read-only once the thread starts
 std::string s_source;
@@ -171,22 +172,30 @@ void visionThread(void)
     int windowFrames = 0;
     double procMsSum = 0;
     float fps = 0, procMs = 0, cpuPercent = 0;
-    int64_t lastFrameMs = nowMs(), lastReopenMs = lastFrameMs;
+    int64_t lastFrameMs = nowMs();
+    int64_t nextReopenMs = 0;             // 0 = the first failure may reopen at once
+    int reopenWaitMs = kReopenMs;
+    int framesInARow = 0;
+    bool lost = false;
 
     while (s_running) {
         CameraFrame frame;
         int rc = s_sim ? sim_grab(&frame) : camera_grab(&frame, kGrabTimeoutMs);
         if (rc != CAMERA_OK) {
             int64_t now = nowMs();
+            framesInARow = 0;
             if (now - lastFrameMs >= kLostMs) {
                 markCameraLost();
                 tracker.reset();
                 filter.reset();
+                lost = true;
             }
-            // Unplugged or stalled: open the camera again once its device file is there.
+            // Unplugged, or no frames for 3 s: close the camera and open it again once its
+            // device file is there. Retries get rarer so a dead camera does not fill the log.
             bool stalled = now - lastFrameMs >= 3 * kLostMs;
-            if ((rc == CAMERA_ERROR || stalled) && now - lastReopenMs >= kReopenMs) {
-                lastReopenMs = now;
+            if ((rc == CAMERA_ERROR || stalled) && now >= nextReopenMs) {
+                nextReopenMs = now + reopenWaitMs;
+                reopenWaitMs = std::min(2 * reopenWaitMs, kReopenMaxMs);
                 camera_cleanup();
                 if (access(s_source.c_str(), F_OK) == 0 && openCamera())
                     printf("vision: camera reopened\n");
@@ -196,6 +205,18 @@ void visionThread(void)
             continue;
         }
         lastFrameMs = nowMs();
+        if (++framesInARow == 60) {       // frames are flowing steadily again
+            reopenWaitMs = kReopenMs;
+            nextReopenMs = 0;
+        }
+        if (lost) {                       // start the once-a-second statistics afresh
+            lost = false;
+            windowStart = Clock::now();
+            windowCpu = threadCpuSeconds();
+            windowFrames = 0;
+            procMsSum = 0;
+            fps = procMs = cpuPercent = 0;
+        }
 
         Tuning t = vision_getTuning();
         bool feedFrame = feed_wantsFrame();

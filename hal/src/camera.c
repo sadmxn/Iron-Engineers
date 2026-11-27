@@ -265,10 +265,17 @@ int camera_init(const CameraConfig* config)
     fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_YUYV;
     fmt.fmt.pix.field = V4L2_FIELD_ANY;
     if (xioctl(fd, VIDIOC_S_FMT, &fmt) != 0) {
-        fprintf(stderr, "camera: cannot set the format on %s: %s%s\n", config->device,
-                strerror(errno), errno == EBUSY ? " (another program is using the camera)" : "");
-        close(fd);
-        return -1;
+        // Drivers should answer with the nearest format they have; a few refuse instead.
+        // Then take the format the device is already set to, if it is one we can read.
+        int err = errno;
+        memset(&fmt, 0, sizeof(fmt));
+        fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        if (err == EBUSY || xioctl(fd, VIDIOC_G_FMT, &fmt) != 0) {
+            fprintf(stderr, "camera: cannot set the format on %s: %s%s\n", config->device,
+                    strerror(err), err == EBUSY ? " (another program is using the camera)" : "");
+            close(fd);
+            return -1;
+        }
     }
     uint32_t pf = fmt.fmt.pix.pixelformat;
     if (!lumaLayout(pf, &s_pixelStep, &s_lumaOffset)) {
@@ -312,9 +319,12 @@ int camera_init(const CameraConfig* config)
                 "size and format\n", config->fps, s_fps);
     }
 
-    if (config->exposure100us > 0 && lockExposure(fd, config->exposure100us, true) != 0) {
+    static bool controlsShown = false;       // the control ranges are worth printing once
+    if (config->exposure100us > 0 &&
+        lockExposure(fd, config->exposure100us, !controlsShown) != 0) {
         fprintf(stderr, "camera: warning, exposure not locked; markers may not stand out\n");
     }
+    controlsShown = true;
 
     if (!startStreaming(fd)) {
         releaseBuffers(fd);
