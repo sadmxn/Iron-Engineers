@@ -217,10 +217,11 @@ static BarZone zoneFromTof(int mm) {
     }
 }
 
+// The bar zone comes from the ToF sensor only. The camera's zone used to be
+// preferred here whenever it saw the bar marker; its pixel lines did not line
+// up with the ToF thresholds, so the two sources took turns and reps were
+// miscounted. Vision now measures the arch only.
 static BarZone pickZone(const BenchState *s) {
-    if (s != NULL && s->bar_zone != ZONE_UNKNOWN) {
-        return s->bar_zone;
-    }
     if (s_have_tof && s != NULL) {
         return zoneFromTof(s->bar_height_mm);
     }
