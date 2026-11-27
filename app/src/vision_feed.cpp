@@ -106,10 +106,11 @@ void drawOverlay(cv::Mat& img, const VisionState& st, const Tuning& t)
             if (joints > 0)
                 cv::putText(img, "extra", p + cv::Point(10, 4), font, 0.4, grey, 1);
         }
-        if (t.info) {
+        if (t.info) {                                      // under the marker (or under its box)
             char txt[48];
             snprintf(txt, sizeof txt, "w%.0f a%d", m.width, m.area);
-            cv::putText(img, txt, p + cv::Point(-24, 26), font, 0.4, white, 1);
+            int below = m.isBack ? 26 : std::max(10, cvRound(m.width / 2) + 4) + 14;
+            cv::putText(img, txt, p + cv::Point(-24, below), font, 0.4, white, 1);
         }
     }
 
@@ -128,7 +129,10 @@ void drawOverlay(cv::Mat& img, const VisionState& st, const Tuning& t)
     }
     for (int i = 0; i < joints; i++) {
         cv::Point p(cvRound(st.markers[i].x), cvRound(st.markers[i].y));
-        cv::circle(img, p, 6, red, cv::FILLED, cv::LINE_AA);
+        if (t.mask)                                        // keep the dot's own pixels visible
+            cv::circle(img, p, 9, red, 2, cv::LINE_AA);
+        else
+            cv::circle(img, p, 6, red, cv::FILLED, cv::LINE_AA);
         if (measured && i == apex && deg > 0)
             cv::circle(img, p, 12, yellow, 2, cv::LINE_AA);
     }
@@ -163,7 +167,8 @@ kbd{background:#333;border-radius:3px;padding:0 4px;color:#aaa}
 <img id="v" src="/stream" alt="live feed" draggable="false">
 <p id="st">connecting...</p>
 <p>Drag on the picture: search window (only look for the dots inside it) &middot;
-Right-click: whole picture again &middot; <span id="msg"></span></p>
+Right-click: whole picture again</p>
+<p id="msg" style="min-height:1.2em;color:#fc6"></p>
 <table id="t"></table>
 <p><button onclick="toggle('mask')">mask view <kbd>m</kbd></button>
 <button onclick="toggle('info')">marker sizes <kbd>i</kbd></button>
