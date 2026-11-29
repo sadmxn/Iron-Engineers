@@ -11,6 +11,9 @@
 //   Vision only measures the back arch; the bar zone and the reps come from
 //   the ToF sensor. (Rack/chest line arguments from older versions are ignored.)
 //
+// On exit it writes a session summary (session_<date>_<time>.txt next to the
+// program, see session_report.h) and prints it: reps, tilt, velocity, arch, time.
+//
 // Init order matters (each header says what it needs first); cleanup runs in
 // reverse. A missing camera or display is reported and the rest keeps running.
 //
@@ -31,6 +34,7 @@
 #include "display.h"
 #include "motion.h"
 #include "service.h"
+#include "session_report.h"
 #include "shared_state.h"
 #include "vision.h"
 #include "hal/accel.h"
@@ -276,17 +280,22 @@ int main(int argc, char *argv[])
     Heartbeat motionHb = { .name = "motion", .lastChangeMs = startMs };
     Heartbeat displayHb = { .name = "display", .lastChangeMs = startMs };
     Heartbeat sessionHb = { .name = "session", .lastChangeMs = startMs };
+    SessionReport_start(startMs);
     while (!s_stop) {
+        BenchState now;
+        SharedState_get(&now);
         if (haveVision) {
             VisionState v;
             vision_getLatest(&v);
-            BenchState now;
-            SharedState_get(&now);
             // Arch from the back markers; keep the old value when they're not seen,
             // and tell the display whether to trust it. Vision never sets a bar
             // zone: the session takes that from the ToF sensor.
             bool archOk = v.cameraOk && v.archValid;
-            SharedState_setVision(ZONE_UNKNOWN, archOk ? (double)v.archDeg : now.arch_deg);
+            if (archOk) {
+                now.arch_deg = (double)v.archDeg;
+            }
+            now.markers_visible = archOk;
+            SharedState_setVision(ZONE_UNKNOWN, now.arch_deg);
             SharedState_setMarkersVisible(archOk);
         }
 
@@ -296,6 +305,10 @@ int main(int argc, char *argv[])
         // (This loop running at all shows main itself isn't stuck.)
         MotionStatus motion;
         Motion_getStatus(&motion);
+
+        // Session summary (.txt at shutdown): reps, tilt, velocity, arch, time
+        SessionReport_sample(&now, &motion, haveVision, nowMs);
+
         bool healthy = heartbeatOk(&motionHb, motion.sampleCount, nowMs);
         if (haveDisplay) {
             healthy = heartbeatOk(&displayHb, Display_getLoopCount(), nowMs) && healthy;
@@ -348,6 +361,8 @@ int main(int argc, char *argv[])
     if (haveI2c) {
         I2cBus_cleanup();
     }
+    // Every thread has stopped and the buzzer is off: write the session summary
+    SessionReport_write(Timing_getTimeMs());
     SharedState_cleanup();
     printf("Stopped cleanly.\n");
     return 0;

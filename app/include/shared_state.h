@@ -47,6 +47,10 @@ typedef struct {
     bool        posture_warning;     // session: arch out of range
     bool        velocity_loss_warning; // session: rep much slower than the first
     bool        running;             // false once shutdown has been requested
+
+    // --- added Nov 28 ---
+    unsigned    rep_peak_count;      // +1 every time last_rep_peak_mps is set, so the
+                                     // session can tell a new press from the old value
 } BenchState;
 
 void SharedState_init(void);

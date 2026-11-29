@@ -215,6 +215,7 @@ static void processSample(int64_t nowMs, double dt)
     wasStill = still;
 
     double accelUpMps2 = accelUpG * GRAVITY_MPS2;
+    double finishedPeakUp = 0.0;    // > 0 when a press just ended (published below)
 
     pthread_mutex_lock(&statusLock);
     status.velocity_mps = velocity;
@@ -225,6 +226,7 @@ static void processSample(int64_t nowMs, double dt)
     if (finishedMovement && peakUp >= MIN_MOVEMENT_PEAK_MPS) {
         // An upward press just ended. The descent before it may have ended in its own
         // pause at the chest, so peakDown is carried over until a press completes.
+        finishedPeakUp = peakUp;
         status.lastPeakUp_mps = peakUp;
         status.lastPeakDown_mps = peakDown;
         status.movementCount++;
@@ -236,6 +238,12 @@ static void processSample(int64_t nowMs, double dt)
     pthread_mutex_unlock(&statusLock);
 
     SharedState_setMotion(velocity, tilt);
+    if (finishedPeakUp > 0.0) {
+        // The session uses this for the velocity-loss warning and the "Last set"
+        // summary; nothing published it before. (Outside statusLock, so the two
+        // mutexes are never held together.)
+        SharedState_setLastRepPeak(finishedPeakUp);
+    }
     writeLogLine(nowMs, a, accelUpMps2, velocity, still, tilt);
 }
 

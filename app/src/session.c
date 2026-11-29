@@ -70,6 +70,14 @@ static bool s_prev_tilt = false;
 static bool s_prev_posture = false;
 static bool s_prev_vloss = false;
 
+// Rep velocity: the ToF counts a rep partway up the press, but motion only
+// publishes the press's peak velocity once the bar is held still at the top
+// (about 0.5 s later). So a counted rep waits for the next published peak.
+#define REP_PEAK_WAIT_MS 3000   // no peak by then (no pause at the top): rep not measured
+static bool s_peak_pending = false;
+static unsigned s_peak_seen = 0;      // rep_peak_count when the rep was counted
+static int64_t s_peak_pending_ms = 0;
+
 
 // hardware availability 
 static bool s_have_tof = false;
@@ -88,6 +96,8 @@ static void updateStableZone(BarZone raw);
 static void stepStateMachine(int64_t nowMs, bool startPressed, const BenchState *s, const BenchSettings *cfg);
 static void beep(int ms);
 static void saveSetSummary(int64_t nowMs);
+static void recordRepPeak(double peak, const BenchSettings *cfg);
+static void collectPendingPeak(int64_t nowMs, const BenchState *s, const BenchSettings *cfg);
 
 static void beep(int ms) {
     if (s_have_buzzer) {
@@ -104,6 +114,45 @@ static void saveSetSummary(int64_t nowMs) {
     sum.avg_mps = (s_peak_count > 0) ? (s_sum_mps / (double)s_peak_count) : 0.0;
     sum.duration_s = (int)((nowMs - s_set_start_ms) / 1000);
     SharedState_setLastSet(&sum);
+}
+
+// Adds one rep's peak velocity to the set's stats and updates the velocity-loss flag.
+static void recordRepPeak(double peak, const BenchSettings *cfg) {
+    if (peak <= 0.0) {
+        return;
+    }
+    s_peak_count++;
+    s_sum_mps += peak;
+
+    if (s_peak_count == 1) {
+        s_best_mps = peak;
+        s_slowest_mps = peak;
+    }
+    else {
+        if (peak > s_best_mps) {
+            s_best_mps = peak;
+        }
+        if (peak < s_slowest_mps) {
+            s_slowest_mps = peak;
+        }
+    }
+    double velLossPct = (cfg != NULL) ? cfg->velocity_loss_pct : 0.0;
+    s_vel_loss = (peak < (s_best_mps * (1.0 - (velLossPct / 100.0))));
+}
+
+// Takes the peak motion published after the last counted rep, or gives up after
+// REP_PEAK_WAIT_MS.
+static void collectPendingPeak(int64_t nowMs, const BenchState *s, const BenchSettings *cfg) {
+    if (!s_peak_pending || s == NULL) {
+        return;
+    }
+    if (s->rep_peak_count != s_peak_seen) {
+        recordRepPeak(s->last_rep_peak_mps, cfg);
+        s_peak_pending = false;
+    }
+    else if ((nowMs - s_peak_pending_ms) >= REP_PEAK_WAIT_MS) {
+        s_peak_pending = false;
+    }
 }
 
 // STAGE 1
@@ -260,35 +309,21 @@ static void stepStateMachine(int64_t nowMs, bool startPressed, const BenchState 
                 s_sum_mps = 0.0;
                 s_peak_count = 0;
                 s_vel_loss = false;
+                s_peak_pending = false;
             }
             break;
         }
         case SESSION_ACTIVE: {
+            collectPendingPeak(nowMs, s, cfg);
             if (s_stable_zone == ZONE_BELOW_CHEST) {
                 s_went_down = true;
             }
             else if (s_stable_zone == ZONE_ABOVE_RACK && s_went_down) {
                 s_reps++;
-                double peak = (s != NULL) ? s->last_rep_peak_mps : 0.0;
-                if (peak > 0.0) {
-                    s_peak_count++;
-                    s_sum_mps += peak;
-
-                    if (s_peak_count == 1) {
-                        s_best_mps = peak;
-                        s_slowest_mps = peak;
-                    }
-                    else {
-                        if (peak > s_best_mps) {
-                            s_best_mps = peak;
-                        }
-                        if (peak < s_slowest_mps) {
-                            s_slowest_mps = peak;
-                        }
-                    }
-                    double velLossPct = (cfg != NULL) ? cfg->velocity_loss_pct : 0.0;
-                    s_vel_loss = (peak < (s_best_mps * (1.0 - (velLossPct / 100.0))));
-                }
+                // The press is still going: its peak arrives when the bar stops at the top.
+                s_peak_pending = true;
+                s_peak_seen = (s != NULL) ? s->rep_peak_count : 0;
+                s_peak_pending_ms = nowMs;
                 s_went_down = false;
                 beep(BEEP_REP_MS);
             }
@@ -337,6 +372,7 @@ static void stepStateMachine(int64_t nowMs, bool startPressed, const BenchState 
             }
 
             case SESSION_PIN_ALARM: {
+                collectPendingPeak(nowMs, s, cfg);
                 if ((nowMs - s_alarm_toggle_ms) >= ALARM_TOGGLE_MS) {
                     s_alarm_buzz_on = !s_alarm_buzz_on;
                     if (s_have_buzzer) {
