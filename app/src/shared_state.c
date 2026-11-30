@@ -71,6 +71,7 @@ void SharedState_setLastRepPeak(double peak_mps)
 {
     pthread_mutex_lock(&s_lock);
     s_state.last_rep_peak_mps = peak_mps;
+    s_state.rep_peak_count++;
     pthread_mutex_unlock(&s_lock);
 }
 

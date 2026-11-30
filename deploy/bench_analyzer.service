@@ -22,13 +22,13 @@ StartLimitIntervalSec=0
 Type=notify
 NotifyAccess=main
 WatchdogSec=10
-# Defaults; /etc/default/bench_analyzer overrides them.
-Environment=CAMERA=/dev/video1 RACK_LINE_Y=150 CHEST_LINE_Y=220
+# Default; /etc/default/bench_analyzer overrides it.
+Environment=CAMERA=/dev/video1
 EnvironmentFile=-/etc/default/bench_analyzer
 # At boot, give the I2C, SPI and camera device files up to 10 s to appear
-# (CAMERA=none skips the camera).
-ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e /dev/i2c-1 ] && [ -e /dev/spidev0.0 ] && { [ -e ${CAMERA} ] || [ "${CAMERA}" = none ]; } && exit 0; sleep 0.5; done; echo "bench_analyzer: some devices are missing, starting anyway"; exit 0'
-ExecStart=/usr/local/bin/bench_analyzer ${CAMERA} ${RACK_LINE_Y} ${CHEST_LINE_Y}
+# (CAMERA=none or sim skips the camera).
+ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e /dev/i2c-1 ] && [ -e /dev/spidev0.0 ] && { [ -e ${CAMERA} ] || [ "${CAMERA}" = none ] || [ "${CAMERA}" = sim ]; } && exit 0; sleep 0.5; done; echo "bench_analyzer: some devices are missing, starting anyway"; exit 0'
+ExecStart=/usr/local/bin/bench_analyzer ${CAMERA}
 TimeoutStartSec=60
 Restart=always
 RestartSec=3

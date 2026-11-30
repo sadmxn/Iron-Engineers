@@ -28,5 +28,21 @@ add_test_program(menu_test menu_test.c
     ${CMAKE_SOURCE_DIR}/app/src/display.c
     ${CMAKE_SOURCE_DIR}/app/src/menu.c)
 
+# Carter: shared I2C bus check, reads the VL53L1X model ID (expect 0xEA 0xCC)
+add_test_program(i2c_test i2c_test.c)
+
+# Carter: VL53L1X distance readings through the ULD driver
+add_test_program(tof_test tof_test.c)
 # Aseem: hardware watchdog check (only before install.sh, see deploy/README.md)
 add_test_program(watchdog_test watchdog_test.c)
+
+# Sadman: vision module on its own (camera or "sim", back dots, arch, live feed on port 8080)
+add_test_program(vision_test vision_test.c)
+target_link_libraries(vision_test PRIVATE vision)
+
+# Sadman: vision maths on synthetic pictures with known answers, plus the time one frame
+# takes on this CPU. Needs no camera; the file's first lines show how to build it on the VM.
+add_test_program(vision_selftest vision_selftest.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/vision_detect.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/vision_sim.cpp)
+target_include_directories(vision_selftest PRIVATE ${CMAKE_SOURCE_DIR}/app/src)

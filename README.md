@@ -4,24 +4,23 @@ Same layout as the A1/A2 starter:
 
 - `hal/` : hardware modules only (`#include "hal/xxx.h"`). Built as a static library.
 - `app/` : bench press logic (session, display, menu, vision, ...). Builds `bench_analyzer`.
-- `tools/` : bring-up and test programs, not part of the product (`vision_test`).
-- `test/` : hardware test programs, one small executable each (`add_test_program()` in `test/CMakeLists.txt`).
+- `tools/` : scripts for the VM (`plot_motion.py`, `build-vision-vm.sh`).
+- `test/` : test programs, one small executable each (`add_test_program()` in `test/CMakeLists.txt`).
 - `deploy/` : the systemd service and its install script (see "Run on boot" below).
 
 New `.c` files in `hal/src` or `app/src` are picked up automatically, but re-run
 the configure step (or `rm -rf build`) after adding or renaming files.
-`.cpp` files (OpenCV code) are **not** picked up automatically: add them in that
+`.cpp` files (the vision module) are **not** picked up automatically: add them in that
 folder's `CMakeLists.txt`, and give each one a plain C header (`extern "C"`) so the
 C code can call it.
 
 ## One-time setup (Debian VM)
     sudo apt install -y git cmake g++-aarch64-linux-gnu
-    cd ~/ensc351/work/Iron-Engineers
-    bash build-opencv-arm64.sh     # static OpenCV for the board, into ./opencv-arm64 (15-30 min)
 
-`opencv/`, `opencv-arm64/` and `build-opencv-arm64/` are git-ignored, so every
-teammate builds them once. Without `opencv-arm64/`, CMake stops at `find_package(OpenCV)`.
-OpenCV is linked statically, so nothing needs to be installed on the board for it.
+The static OpenCV for the board is already in the repo (`opencv-arm64/`), so there is
+nothing to build first. Only the vision module's live feed uses it (drawing and JPEG);
+it is linked statically, so nothing needs to be installed on the board for it.
+`build-opencv-arm64.sh` rebuilds it (15-30 min) if a different OpenCV is ever needed.
 
 ### Debian 12 VMs only: libgpiod 2.x
 Debian 12 ships libgpiod 1.6, but `hal/src/gpio.c` needs 2.x. Build libgpiod 2.1.3
@@ -45,12 +44,17 @@ It is linked statically, so the board needs nothing extra.
     cmake --build build -j$(nproc)
 
 These are copied to `~/ensc351/public/myApps/`: `bench_analyzer`, `vision_test`,
-`ui_test`, `joystick_test`, `menu_test` and `watchdog_test`. Shawn's `accel_test`,
-`accel_calibrate` and `motion_test` stay in `build/`.
+`vision_selftest`, `ui_test`, `joystick_test`, `menu_test`, `i2c_test`, `tof_test` and
+`watchdog_test`. Shawn's `accel_test`, `accel_calibrate` and `motion_test` stay in `build/`.
 
-AddressSanitizer is on by default (`-fsanitize=address`). If the board reports
-`libasan.so not found`, install `libasan8` on the board or comment out the two ASan
-lines in the root `CMakeLists.txt`.
+The build is optimised (`-O2`) and **AddressSanitizer is off**: the board runs four
+real-time threads on a small CPU, and ASan makes every one of them 2-3 times slower, so
+timing measured with it means nothing. To hunt a memory bug, build a second copy with it:
+
+    cmake -S . -B build-asan -DCMAKE_TOOLCHAIN_FILE=aarch64-toolchain.cmake -DBENCH_ASAN=ON
+
+(that copy needs `sudo apt install libasan8` on the board; the normal one does not).
+`-DBENCH_OPT=-Og` gives a build that is easier to step through in gdb.
 
 ## Run (BeagleY-AI)
 On a board with the service installed (next section), `bench_analyzer` is already
@@ -60,10 +64,13 @@ does not reboot):
     scp ~/ensc351/public/myApps/bench_analyzer <you>@192.168.7.2:~/
     ssh <you>@192.168.7.2
     sudo systemctl stop bench_analyzer      # only if the service is installed
-    sudo ./bench_analyzer [camera] [rackLineY] [chestLineY]
-    # defaults: /dev/video1 150 220; camera "none" runs without vision
+    sudo ./bench_analyzer [camera]
+    # default: /dev/video1; "none" runs without vision; "sim" uses vision's built-in
+    # test picture (no camera, no lifter: the arch on the OLED sweeps 10-40 deg)
 
-It prints one status line per second (mode, reps, velocity, tilt, bar zone, camera).
+It prints one status line per second: mode, reps, velocity, tilt, ToF bar height, arch,
+camera frame rate and number of back dots, and how much CPU the whole program uses
+(in % of one core; the board has four).
 Ctrl+C stops it cleanly. A second copy refuses to start while one is already running.
 
 **Stop the service before running any test program** below too (`vision_test`,
@@ -93,11 +100,11 @@ Everyday commands (board):
     journalctl -u bench_analyzer -f          # live output, Ctrl+C to leave
     sudo systemctl stop bench_analyzer       # stop until next boot (safe)
     sudo systemctl disable bench_analyzer    # don't start on boot
-    sudo nano /etc/default/bench_analyzer    # camera and zone lines, then: sudo systemctl restart bench_analyzer
+    sudo nano /etc/default/bench_analyzer    # which camera, then: sudo systemctl restart bench_analyzer
 
 Full details: `deploy/README.md`.
 
-### Vision test
+### Vision tests
 Find the webcam: use the lowest `videoN` whose name says UGREEN (`video0` is the
 board's video codec, not a camera):
 
@@ -105,17 +112,27 @@ board's video codec, not a camera):
 
 Then run, for example:
 
-    ./vision_test /dev/video1 150 50 20 150 220
-    # args: device, threshold (0-255), exposure (100 us units), seconds, rack line y, chest line y
+    ./vision_test /dev/video1 205 21 0
+    # args: device, threshold (0-255), exposure (100 us units), seconds (0 = until Ctrl+C)
 
-It prints fps, processing time, marker count, bar position and zone once a second,
-and saves `overlay.png` about 3 s in. Retroreflective tape only glows when the light
-comes from the camera's position, so keep the lens in the centre of the ring light.
-Tested at 29 fps and 2.7 ms of processing per frame.
+Once a second it prints the frame rate, the processing time per frame, the CPU used by
+the vision thread and by the whole program (% of one core), the number of back dots and
+the arch, and it saves `overlay.png` about 3 s in. Expect 30 fps, well under a
+millisecond per frame and a few percent of one core. While it runs, the live feed with
+every tuning control is at `http://192.168.7.2:8080` (see "Vision module" below).
 
-`tools/vision_test.py` does the same in Python (needs `python3-opencv` and
-`v4l-utils`), and `tools/make_test_clip.py` makes a synthetic marker video for
-testing without a camera.
+Two more that need no camera, on the board or anywhere else:
+
+    ./vision_test sim       # the whole module on its built-in test picture (arch sweeps 10-40 deg)
+    ./vision_selftest       # arch maths on pictures with known answers; ends with ALL PASSED
+                            # and the time one 640x480 frame takes on this CPU
+
+The same two programs can be built for the VM itself (x86), to work on the vision code
+without the board, with the built-in picture or a webcam connected to the VM:
+
+    sudo apt install -y g++ libopencv-dev     # once
+    sh tools/build-vision-vm.sh               # makes build-vm/vision_test and build-vm/vision_selftest
+    ./build-vm/vision_test sim                # live feed: http://localhost:8080
 
 ### Display, joystick and menu tests (OLED)
     sudo ./ui_test
@@ -168,10 +185,12 @@ Work on your own branch, merge to `main` only when it builds. New work starts fr
 - hal/src/gpio.c, buzzer.c, buttons.c, timing.c and their headers: written with AI
   assistance (Claude), reviewed, tested on hardware and integrated by Carter.
   To be revised.
-- hal/src/camera.cpp, app/src/vision.cpp, their headers, tools/vision_test.c,
-  tools/vision_test.py, tools/make_test_clip.py, build-opencv-arm64.sh and
-  aarch64-toolchain.cmake: written with AI assistance (Claude), reviewed, tested on
-  the BeagleY-AI and integrated by Sadman.
+- hal/src/camera.c, app/src/vision*.cpp and vision*.h, app/include/vision.h, hal/include/hal/camera.h,
+  test/vision_test.c, test/vision_selftest.cpp, build-opencv-arm64.sh and aarch64-toolchain.cmake:
+  written with AI assistance (Claude), reviewed and integrated by Sadman. The arch-only rewrite of
+  Nov 26 was written and tested by an AI agent on a Debian 12 VM and an emulated ARM board (virtual
+  cameras, simulated sensors); on the BeagleY-AI it still has to be checked with the steps under
+  "Vision module".
 - hal/src/i2c_bus.c, oled.c, app/src/display.c, test/ui_test.c, their headers,
   test/CMakeLists.txt and the Nov 13 additions to app/shared_state.*: written with AI
   assistance (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
@@ -179,13 +198,76 @@ Work on your own branch, merge to `main` only when it builds. New work starts fr
   test/joystick_test.c, menu_test.c, watchdog_test.c, their headers, the files in
   deploy/ and the Nov 14 additions to app/shared_state.*: written with AI assistance
   (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
+- hal/src/tof.c, hal/include/hal/tof.h, hal/src/vl53l1x/vl53l1_platform.c (Linux platform functions), test/i2c_test.c and test/tof_test.c: written by Carter, with design guidance and code review from AI (Claude). Tested on the BeagleY-AI with the VL53L1X.
+- hal/src/vl53l1x/ and hal/include/vl53l1x/ (except the platform functions above): ST VL53L1X Ultra Lite Driver (STSW-IMG009 v3.5.5), STMicroelectronics, BSD open source licence SLA0103 (see hal/src/vl53l1x/LICENSE_ST.txt). Used unchanged.
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
 
 ## Vision module
-Webcam + retroreflective markers: red tape = bar, white tape = rack, white dots = back.
-Reports the bar's zone (above rack / mid / below chest); the live tool also draws the back
-skeleton and measures the arch. Full guide: [VISION.md](VISION.md).
+The camera does one thing: it measures the lifter's back arch. Reps and the bar zone
+come from the ToF sensor, velocity from the accelerometer; vision reports no bar zone.
 
-    python3 tools/vision_live.py /dev/video0 205 21 --red-ratio 2.0      # live tuning view (VM)
-    ./vision_test /dev/video1 205 21 0 150 220 2.0                       # on the Beagle
-    # while it runs: live feed at http://192.168.7.2:8080 in the VM's browser
+**What it measures.** Three (or more) white retroreflective dots down the lifter's side,
+seen from the side of the bench. The module joins them in order along the body and
+reports how much that line is bent at its most raised dot: 0 deg = flat, and with the
+middle dot halfway, 30 deg means it sits about 13 % of the shoulder-hip distance above
+the line between the other two (5-7 cm on most people). That number goes to the OLED
+("Arch 27.4 deg") and to the session's posture warning (menu: "Arch limit").
+
+**Setting up**
+- Dots: one on the side of the chest just below the armpit, one on the side of the lowest
+  ribs (the highest point of the lower back when arched), one on the side of the hip. Put
+  them where they form a straight line when lying flat.
+- Camera: side-on to the bench, lens at about the height of the bench pad, upright (not
+  rotated), with the ring light around the lens: retroreflective tape only glows when the
+  light comes from the camera's position.
+- Take the red tape off the bar and the white tape off the rack (the camera no longer
+  uses them), or draw a search window that leaves them out.
+
+**Live feed and tuning.** While the module runs (in `bench_analyzer` or `vision_test`),
+`http://192.168.7.2:8080` in the VM's browser shows the camera picture with the dots, the
+skeleton and the arch drawn on it, and under it the frame rate, the time per frame and the
+vision thread's CPU use.
+
+| Control | Key | What it does |
+|---|---|---|
+| Threshold | `+` `-` | how bright a pixel must be to count (same 0-255 scale as before) |
+| Exposure | `]` `[` | camera exposure in 100 us; short enough that only the dots are bright |
+| Grouping distance | `k` `j` | dots closer than this are one marker (one piece of tape) |
+| Dot size | `.` `,` | markers wider than this are not back dots: drawn grey, "ignored" |
+| Drag on the picture | | search window: dots are only looked for inside it. Right-click or `c`: whole picture |
+| Mask view | `m` | white = accepted dot pixels, grey = bright but rejected (too big or too small) |
+| Marker sizes | `i` | width and area next to each marker, for choosing the dot size |
+| Snapshot | `s` | saves the annotated picture next to the program |
+| Save settings | `w` | writes `vision.conf` next to the program |
+
+`vision.conf` is loaded at every start by whichever program it sits next to and overrides
+the built-in values (threshold 205, exposure 21, grouping 15, dot size 25). For the service
+that is `/usr/local/bin/vision.conf`: tune on the service's own live feed and press `w`.
+Values tuned before the arch-only change still apply (same threshold scale, same sizes);
+if the dots look dimmer in the mask view than they used to, lower the threshold a step.
+
+**How it behaves**
+- Once the dots are found they are followed from frame to frame, so a glint on the bar or
+  a plate passing through the picture is not taken for a joint (drawn grey, "extra").
+- If a dot is hidden (an arm or a plate in front of it) the last arch is kept for up to
+  1 s; after that the OLED shows "Arch -- no markers" and no posture warning is given.
+- "TOO BRIGHT" on the feed and in the status line means the picture has too many bright
+  areas to be a marker scene: shorten the exposure or raise the threshold.
+- If the camera is unplugged, `cam LOST` shows in the status line and the module opens it
+  again when it comes back; the rest of the program is not affected.
+
+**Why it is cheap, and how to check on the board.** Frames are read straight from the
+camera's buffers (the brightness byte of YUYV, no copy, no colour conversion); a 640x480
+frame is scanned in well under a millisecond with nothing allocated; there is one vision
+thread and it runs at a lower priority (nice 10) than the motion, session and display
+threads. The live feed costs nothing until a browser connects, then sends 10 pictures a
+second from a thread at the lowest priority. To see it on the board:
+
+    ./vision_selftest                        # ms per frame on this CPU, no camera needed
+    ./vision_test /dev/video1 205 21 30      # fps, ms per frame, CPU of the vision thread
+    sudo ./bench_analyzer                    # "cam ok 30.0 fps 3 dots | cpu NN%" every second
+    top -H -p $(pidof bench_analyzer)        # per thread: "vision" and "vision-feed" are named
+
+Files: `hal/src/camera.c` (V4L2 capture), `app/src/vision.cpp` (thread, settings),
+`vision_detect.cpp` (dots and arch from one frame), `vision_feed.cpp` (live feed; the only
+user of OpenCV), `vision_sim.cpp` (test picture). Other modules use `vision.h` only.

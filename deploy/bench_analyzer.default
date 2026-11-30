@@ -5,8 +5,9 @@
 # boots; a fixed name from  ls /dev/v4l/by-id/  is safer, e.g.
 # CAMERA=/dev/v4l/by-id/usb-UGREEN_...-video-index0
 # CAMERA=none runs without the camera (and skips the 10 s wait for it at start).
+# CAMERA=sim uses vision's built-in test picture instead of a camera.
 CAMERA=/dev/video1
 
-# Zone lines: image rows in pixels (y grows downward)
-RACK_LINE_Y=150
-CHEST_LINE_Y=220
+# The camera's tuning (threshold, exposure, search window) is not set here: it is
+# saved from the live feed page (http://192.168.7.2:8080, "save settings") into
+# /usr/local/bin/vision.conf and loaded from there at every start.
