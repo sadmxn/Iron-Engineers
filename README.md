@@ -1,6 +1,6 @@
 # Smart Bench Press Analyzer (ENSC 351, The Iron Engineers)
 
-Same layout as the A1/A2 starter:
+Layout:
 
 - `hal/` : hardware modules only (`#include "hal/xxx.h"`). Built as a static library.
 - `app/` : bench press logic (session, display, menu, vision, ...). Builds `bench_analyzer`.
@@ -202,7 +202,7 @@ GPIOs already taken: 2, 3 (I2C), 5 (buzzer), 6 (START), 8-11 (SPI), 26 (joystick
 Flashlight attached on top of the Webcam (No wiring connections)
 
 ## Owners
-Shawn (motion), Sadman (vision), Carter (safety and session), Aseem (UI and integration).
+Shawn (motion), Sadman (vision and session summary), Carter (safety and session), Aseem (UI and integration).
 Work on your own branch, merge to `main` only when it builds. All work was merged into main through pull requests 
 ("Create a merge commit", not squash), so the branches keep one history.
 
