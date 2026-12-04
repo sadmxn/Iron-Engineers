@@ -73,6 +73,20 @@ camera frame rate and number of back dots, and how much CPU the whole program us
 (in % of one core; the board has four).
 Ctrl+C stops it cleanly. A second copy refuses to start while one is already running.
 
+**Session summary.** When it stops (Ctrl+C or `systemctl stop`), every thread is shut down
+and then a summary is printed and saved as `session_YYYY-MM-DD_HH-MM-SS.txt` next to the
+program: date and time, session time and time lifting, reps and sets, average tilt,
+average rep speed (best, slowest, first, last) with whether the reps were **consistent**,
+and the average arch. Consistent means the rep-to-rep variation is 10 % or less and the
+slowest rep is within the menu's velocity-loss limit of the best one. A rep's speed is
+only measured if the bar pauses briefly at the top (that is when the motion thread
+finishes a press). If the program cannot write next to itself, the file goes to
+`/var/lib/bench_analyzer/`, then `/tmp`; `BENCH_REPORT_DIR=<folder>` picks the folder.
+
+Run from the NFS folder, `sudo` cannot write there (the NFS export maps root to nobody),
+so the summary lands in `/var/lib/bench_analyzer/` and **`vision.conf` cannot be saved**.
+Fix once on the VM: `chmod 777 ~/ensc351/public/myApps`.
+
 **Stop the service before running any test program** below too (`vision_test`,
 `ui_test`, `motion_test`, `i2c_test`, ...): they use the same hardware.
 
@@ -109,6 +123,17 @@ Find the webcam: use the lowest `videoN` whose name says UGREEN (`video0` is the
 board's video codec, not a camera):
 
     for d in /sys/class/video4linux/video*; do echo "$d: $(cat $d/name)"; done
+
+If only `video0` is listed and `dmesg` says `No valid video chain found`, the webcam
+connected at USB 1.1 speed, where it offers no video. Check the board's USB hub:
+`cat /sys/bus/usb/devices/1-1/speed` must print `480`. Ours sometimes started at `12`
+after boot, with nothing wrong with the webcam. Resetting the USB controller usually
+brings it back to 480 (repeat if needed; unplug the webcam first and plug it in after):
+
+    X=$(basename /sys/bus/platform/drivers/xhci-hcd/xhci-hcd.*.auto)
+    echo $X | sudo tee /sys/bus/platform/drivers/xhci-hcd/unbind; sleep 2
+    echo $X | sudo tee /sys/bus/platform/drivers/xhci-hcd/bind; sleep 5
+    cat /sys/bus/usb/devices/1-1/speed
 
 Then run, for example:
 
@@ -184,12 +209,21 @@ Work on your own branch, merge to `main` only when it builds. All work was merge
 ## Code attribution
 - hal/src/gpio.c, buzzer.c, buttons.c, timing.c and their headers: written with AI
   assistance (Claude), reviewed, tested on hardware and integrated by Carter.
-- app/src/session.c, app/include/session.h: written by Carter, with design guidance and code review from Claude. The ToF-only bar zone and the rep-speed sync (Nov 26–28) were added by Sadman with the aid of an AI agent.
+- app/src/session.c, app/include/session.h: written by Carter, with design guidance and code review from Claude. The ToF-only bar zone (Nov 26) and the rep-speed sync (Nov 28) were added by Sadman; see his lines below.
 - hal/src/camera.c, app/src/vision*.cpp and vision*.h, app/include/vision.h, hal/include/hal/camera.h,
   test/vision_test.c, test/vision_selftest.cpp, build-opencv-arm64.sh and aarch64-toolchain.cmake:
   written with AI assistance (Claude), reviewed and integrated by Sadman. The arch-only rewrite of
-  Nov 26 was written and tested by an AI agent on a Debian 12 VM and an emulated ARM board (virtual
-  cameras, simulated sensors); 
+  Nov 26 (with the ToF-only bar zone in session.c, the optimised build defaults, the service's
+  camera argument and tools/build-vision-vm.sh) was written by an AI agent (Cursor) at Sadman's
+  direction and tested by it on a Debian 12 VM and an emulated ARM board (virtual cameras,
+  simulated sensors); Sadman then tested and tuned it on the BeagleY-AI (about 29 fps, under 1 ms
+  per frame).
+- app/src/session_report.c, app/include/session_report.h, the session-summary calls in
+  app/src/main.c, and the Nov 28 changes to app/src/motion.c (publishing each rep's peak speed),
+  app/src/session.c (rep-speed sync) and app/shared_state.* (rep_peak_count): written with AI
+  assistance (Claude), reviewed and integrated by Sadman. Tested on a PC with simulated sensors
+  under AddressSanitizer, LeakSanitizer and ThreadSanitizer, and on the BeagleY-AI (summary file
+  and clean shutdown).
 - hal/src/i2c_bus.c, oled.c, app/src/display.c, test/ui_test.c, their headers,
   test/CMakeLists.txt and the Nov 13 additions to app/shared_state.*: written with AI
   assistance (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
@@ -242,6 +276,7 @@ vision thread's CPU use.
 `vision.conf` is loaded at every start by whichever program it sits next to and overrides
 the built-in values (threshold 205, exposure 21, grouping 15, dot size 25). For the service
 that is `/usr/local/bin/vision.conf`: tune on the service's own live feed and press `w`.
+Run by hand from the NFS folder, `w` only works after the `chmod` under "Session summary".
 Values tuned before the arch-only change still apply (same threshold scale, same sizes);
 if the dots look dimmer in the mask view than they used to, lower the threshold a step.
 
