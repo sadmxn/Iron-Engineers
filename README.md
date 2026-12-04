@@ -209,30 +209,31 @@ Work on your own branch, merge to `main` only when it builds. All work was merge
 ## Code attribution
 - hal/src/gpio.c, buzzer.c, buttons.c, timing.c and their headers: written with AI
   assistance (Claude), reviewed, tested on hardware and integrated by Carter.
+  
 - app/src/session.c, app/include/session.h: written by Carter, with design guidance and code review from Claude. The ToF-only bar zone (Nov 26) and the rep-speed sync (Nov 28) were added by Sadman; see his lines below.
-- hal/src/camera.c, app/src/vision*.cpp and vision*.h, app/include/vision.h, hal/include/hal/camera.h,
-  test/vision_test.c, test/vision_selftest.cpp, build-opencv-arm64.sh and aarch64-toolchain.cmake:
-  written with AI assistance (Claude), reviewed and integrated by Sadman. The arch-only rewrite of
-  Nov 26 (with the ToF-only bar zone in session.c, the optimised build defaults, the service's
-  camera argument and tools/build-vision-vm.sh) was written by an AI agent (Cursor) at Sadman's
-  direction and tested by it on a Debian 12 VM and an emulated ARM board (virtual cameras,
-  simulated sensors); Sadman then tested and tuned it on the BeagleY-AI (about 29 fps, under 1 ms
-  per frame).
+
+- hal/src/camera.c, app/src/vision*.cpp and vision*.h, app/include/vision.h, hal/include/hal/camera.h, test/vision_test.c, test/vision_selftest.cpp, build-opencv-arm64.sh and aarch64-toolchain.cmake: written with AI assistance (Claude), reviewed and integrated by Sadman.
+  The arch-only rewrite of Nov 26 (with the ToF-only bar zone in session.c, the optimised build defaults, the service's camera argument and tools/build-vision-vm.sh) was written by an AI agent (Cursor) at Sadman's guidance and direction,
+  tested by it on a Debian 12 VM and an emulated ARM board (virtual cameras, simulated sensors); Sadman then tested and tuned it on the BeagleY-AI (about 29 fps, under 1 ms per frame).
+  
 - app/src/session_report.c, app/include/session_report.h, the session-summary calls in
   app/src/main.c, and the Nov 28 changes to app/src/motion.c (publishing each rep's peak speed),
-  app/src/session.c (rep-speed sync) and app/shared_state.* (rep_peak_count): written with AI
-  assistance (Claude), reviewed and integrated by Sadman. Tested on a PC with simulated sensors
-  under AddressSanitizer, LeakSanitizer and ThreadSanitizer, and on the BeagleY-AI (summary file
-  and clean shutdown).
+  app/src/session.c (rep-speed sync) and app/shared_state.* (rep_peak_count): Written by Sadman with design guidance and code review from AI (Claude).
+  Tested on a PC with simulated sensors under AddressSanitizer, LeakSanitizer and ThreadSanitizer, and on the BeagleY-AI (summary file and clean shutdown).
+  
 - hal/src/i2c_bus.c, oled.c, app/src/display.c, test/ui_test.c, their headers,
   test/CMakeLists.txt and the Nov 13 additions to app/shared_state.*: written with AI
   assistance (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
+  
 - hal/src/joystick.c, watchdog.c, app/src/menu.c, main.c, service.c,
   test/joystick_test.c, menu_test.c, watchdog_test.c, their headers, the files in
   deploy/ and the Nov 14 additions to app/shared_state.*: written with AI assistance
   (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
+  
 - hal/src/tof.c, hal/include/hal/tof.h, hal/src/vl53l1x/vl53l1_platform.c (Linux platform functions), test/i2c_test.c and test/tof_test.c: written by Carter, with design guidance and code review from AI (Claude). Tested on the BeagleY-AI with the VL53L1X.
+
 - hal/src/vl53l1x/ and hal/include/vl53l1x/ (except the platform functions above): ST VL53L1X Ultra Lite Driver (STSW-IMG009 v3.5.5), STMicroelectronics, BSD open source licence SLA0103 (see hal/src/vl53l1x/LICENSE_ST.txt). Used unchanged.
+
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
 
 ## Vision module
