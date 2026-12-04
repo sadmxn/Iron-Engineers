@@ -149,13 +149,12 @@ without the board, with the built-in picture or a webcam connected to the VM:
 Only works on a board where the service has never been installed (afterwards systemd
 holds the watchdog and it prints "already in use").
 
-## Wiring so far
+## Wiring
 | Part       | Pin / port                                   |
 |------------|----------------------------------------------|
 | Buzzer     | GPIO5, header pin 29 (via 2N2222)            |
 | START      | GPIO6, header pin 31 to GND                  |
 | Webcam     | USB-A (UGREEN 2K, used at 640x480 YUYV)      |
-| Ring light | separate USB charger, lens in centre of ring |
 | OLED       | VCC pin 1 (3.3 V), GND pin 6, SDA pin 3, SCL pin 5 (`/dev/i2c-1`, 0x3C) |
 | VL53L1X ToF | same I2C bus as the OLED (pins 3 and 5), address 0x29 |
 | MCP3208 ADC | SPI0 CE0 (`/dev/spidev0.0`): DIN pin 19, DOUT pin 21, CLK pin 23, CS pin 24, 3.3 V only |
@@ -175,22 +174,22 @@ MCP3208 (notch up, pin 1 top-left, pins 1-8 down the left, 9-16 up the right):
 
 GPIOs already taken: 2, 3 (I2C), 5 (buzzer), 6 (START), 8-11 (SPI), 26 (joystick press).
 
+Flashlight attached on top of the Webcam (No wiring connections)
+
 ## Owners
 Shawn (motion), Sadman (vision), Carter (safety and session), Aseem (UI and integration).
-Work on your own branch, merge to `main` only when it builds. New work starts from
-`integration`; it goes into `main` by pull request with "Create a merge commit"
-(not squash), so the branches keep one history.
+Work on your own branch, merge to `main` only when it builds. All work was merged into main through pull requests 
+("Create a merge commit", not squash), so the branches keep one history.
 
 ## Code attribution
 - hal/src/gpio.c, buzzer.c, buttons.c, timing.c and their headers: written with AI
   assistance (Claude), reviewed, tested on hardware and integrated by Carter.
-  To be revised.
+- app/src/session.c, app/include/session.h: written by Carter, with design guidance and code review from Claude. The ToF-only bar zone and the rep-speed sync (Nov 26–28) were added by Sadman with the aid of an AI agent.
 - hal/src/camera.c, app/src/vision*.cpp and vision*.h, app/include/vision.h, hal/include/hal/camera.h,
   test/vision_test.c, test/vision_selftest.cpp, build-opencv-arm64.sh and aarch64-toolchain.cmake:
   written with AI assistance (Claude), reviewed and integrated by Sadman. The arch-only rewrite of
   Nov 26 was written and tested by an AI agent on a Debian 12 VM and an emulated ARM board (virtual
-  cameras, simulated sensors); on the BeagleY-AI it still has to be checked with the steps under
-  "Vision module".
+  cameras, simulated sensors); 
 - hal/src/i2c_bus.c, oled.c, app/src/display.c, test/ui_test.c, their headers,
   test/CMakeLists.txt and the Nov 13 additions to app/shared_state.*: written with AI
   assistance (Claude), reviewed, tested on the BeagleY-AI and integrated by Aseem.
@@ -218,7 +217,7 @@ the line between the other two (5-7 cm on most people). That number goes to the 
   ribs (the highest point of the lower back when arched), one on the side of the hip. Put
   them where they form a straight line when lying flat.
 - Camera: side-on to the bench, lens at about the height of the bench pad, upright (not
-  rotated), with the ring light around the lens: retroreflective tape only glows when the
+  rotated), with the flashlight above the camera: retroreflective tape only glows when the
   light comes from the camera's position.
 - Take the red tape off the bar and the white tape off the rack (the camera no longer
   uses them), or draw a search window that leaves them out.
