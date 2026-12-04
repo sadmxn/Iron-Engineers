@@ -254,8 +254,6 @@ the line between the other two (5-7 cm on most people). That number goes to the 
 - Camera: side-on to the bench, lens at about the height of the bench pad, upright (not
   rotated), with the flashlight above the camera: retroreflective tape only glows when the
   light comes from the camera's position.
-- Take the red tape off the bar and the white tape off the rack (the camera no longer
-  uses them), or draw a search window that leaves them out.
 
 **Live feed and tuning.** While the module runs (in `bench_analyzer` or `vision_test`),
 `http://192.168.7.2:8080` in the VM's browser shows the camera picture with the dots, the
