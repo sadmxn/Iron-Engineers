@@ -234,6 +234,8 @@ Work on your own branch, merge to `main` only when it builds. All work was merge
 
 - hal/src/vl53l1x/ and hal/include/vl53l1x/ (except the platform functions above): ST VL53L1X Ultra Lite Driver (STSW-IMG009 v3.5.5), STMicroelectronics, BSD open source licence SLA0103 (see hal/src/vl53l1x/LICENSE_ST.txt). Used unchanged.
 
+- app/src/motion.c, hal/src/accel.c, hal/src/adc.c, their headers, test/accel_test.c, test/accel_calibrate.c, test/motion_test.c and tools/plot_motion.py: written with AI assistance (Claude), reviewed, tested on the BeagleY-AI and integrated by Shawn. The MCP3208 driver (adc.c) is based on Shawn's Assignment 2 ADC code. The TILT and SLOW warnings and Motion_resetSet() in motion.c were added by Aseem (Nov 21), and publishing each rep's peak speed by Sadman (Nov 28).
+
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
 
 ## Vision module
