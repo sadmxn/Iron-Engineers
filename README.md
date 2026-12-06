@@ -1,4 +1,4 @@
-# Smart Bench Press Analyzer (ENSC 351, The Iron Engineers)
+# Smart Bench Press Analyzer by The Iron Engineers©
 
 Layout:
 
@@ -71,21 +71,8 @@ does not reboot):
 It prints one status line per second: mode, reps, velocity, tilt, ToF bar height, arch,
 camera frame rate and number of back dots, and how much CPU the whole program uses
 (in % of one core; the board has four).
-Ctrl+C stops it cleanly. A second copy refuses to start while one is already running.
-
-**Session summary.** When it stops (Ctrl+C or `systemctl stop`), every thread is shut down
-and then a summary is printed and saved as `session_YYYY-MM-DD_HH-MM-SS.txt` next to the
-program: date and time, session time and time lifting, reps and sets, average tilt,
-average rep speed (best, slowest, first, last) with whether the reps were **consistent**,
-and the average arch. Consistent means the rep-to-rep variation is 10 % or less and the
-slowest rep is within the menu's velocity-loss limit of the best one. A rep's speed is
-only measured if the bar pauses briefly at the top (that is when the motion thread
-finishes a press). If the program cannot write next to itself, the file goes to
-`/var/lib/bench_analyzer/`, then `/tmp`; `BENCH_REPORT_DIR=<folder>` picks the folder.
-
-Run from the NFS folder, `sudo` cannot write there (the NFS export maps root to nobody),
-so the summary lands in `/var/lib/bench_analyzer/` and **`vision.conf` cannot be saved**.
-Fix once on the VM: `chmod 777 ~/ensc351/public/myApps`.
+Ctrl+C stops it cleanly and saves a session summary (see "Session summary" below).
+A second copy refuses to start while one is already running.
 
 **Stop the service before running any test program** below too (`vision_test`,
 `ui_test`, `motion_test`, `i2c_test`, ...): they use the same hardware.
@@ -97,7 +84,7 @@ with no login and recovers by itself.
 | Problem | What catches it | Result |
 |---|---|---|
 | Crash or exit | systemd (`Restart=always`) | restarted after 3 s |
-| Hang (main loop, motion or display thread stuck for 3 s) | systemd watchdog (`WatchdogSec=10`): `bench_analyzer` pings it once a second only while its threads make progress | killed and restarted, about 13 s |
+| Hang (main loop, motion, session or display thread stuck for 3 s) | systemd watchdog (`WatchdogSec=10`): `bench_analyzer` pings it once a second only while its threads make progress | killed and restarted, about 13 s |
 | systemd or the kernel hangs | hardware watchdog (K3 RTI, 60 s), petted by systemd | board resets, service starts on boot |
 
 `bench_analyzer` never opens `/dev/watchdog` itself: the board's watchdog can never
@@ -238,6 +225,184 @@ Work on your own branch, merge to `main` only when it builds. All work was merge
 
 - Project layout and CMake files are based on the ENSC 351 A1/A2 starter.
 
+## How the program fits together
+`bench_analyzer` (`app/src/main.c`) runs a handful of threads that never call each other:
+each one writes its latest values to one shared struct and reads everyone else's from it.
+
+| Thread | Runs | Reads | Writes to shared state |
+|---|---|---|---|
+| motion | 100 times a second | accelerometer (MCP3208 CH0-CH2) | velocity, tilt, each rep's peak speed |
+| session | every 50 ms | ToF sensor, START button, shared state | bar height, mode, reps, warnings, last set |
+| vision | about 30 frames a second | camera | nothing directly: main copies its arch |
+| display | joystick every 30 ms, screen every 200 ms | shared state, joystick | menu settings |
+| main | every 50 ms | vision and shared state | arch and "markers visible"; status line once a second |
+
+(Vision also has a `vision-feed` thread that serves the live page.)
+
+**Shared state** (`app/src/shared_state.c`): one struct (`BenchState`) behind one mutex. A
+producer calls a setter (`SharedState_setMotion()`, `SharedState_setRepCount()`, ...); a
+reader takes a copy of the whole struct with `SharedState_get()`, so it never holds the
+lock while it works and always sees one consistent moment. The menu settings and the
+last set's summary are kept there too.
+
+**Start and stop.** main starts the modules in the order they depend on each other (shared
+state, I2C bus, ADC, accelerometer and motion, vision, ToF, buzzer, buttons and session,
+display last) and stops them in reverse. A missing camera, display, ToF sensor, buzzer or
+button is reported and the rest keeps running. A lock file (`/run/bench_analyzer.lock`)
+stops a second copy. Ctrl+C or `systemctl stop` (SIGTERM) only sets a flag: the main loop
+sees it, every thread is stopped and joined, then the session summary is written.
+
+**Health check.** The motion, session and display threads each count their loop passes.
+If one stops counting for 3 s, main prints which one and stops pinging the systemd
+watchdog, so systemd restarts the program (see "Run on boot").
+
+Files: `app/src/main.c`, `app/src/shared_state.c`, `app/src/service.c` (systemd notify
+messages, written by hand so libsystemd is not needed), `hal/src/timing.c`.
+
+## Motion module (accelerometer)
+Measures the bar's vertical speed and its tilt from an ADXL335 accelerometer clipped to
+the end of the bar, read through the MCP3208 ADC.
+
+**How it works**
+- A thread reads the accelerometer 100 times a second. It sleeps until fixed deadlines
+  (`clock_nanosleep` on absolute times), so the rate never drifts; a sample that misses its
+  deadline is counted as an overrun.
+- Raw ADC counts become g with two numbers per axis: g = (raw - offset) / countsPerG
+  (`DEFAULT_CALIBRATION` in `hal/src/accel.c`).
+- **Still detection:** the bar is still when, over the last 50 samples (0.5 s), the size of
+  the acceleration varies by less than 0.03 g and averages within 0.15 g of 1 g.
+- **While still:** velocity is set to 0 (a zero-velocity update), and the module learns
+  which way gravity points and how big 1 g reads on this sensor.
+- **While moving:** vertical acceleration = |a| minus |a| at rest. Using the size of the
+  reading instead of one fixed axis means the sensor rolling with the bar is not mistaken
+  for acceleration. Anything under 0.02 g is ignored so noise does not add up, and the
+  rest is integrated into velocity. If the bar never holds still for 8 s, velocity is reset
+  to 0, because by then it has drifted.
+- **No velocity until the first still period:** after start the bar has to be held still once
+  (about 2 s on the rack) so the module knows which way is down. Until then velocity reads
+  exactly 0.00.
+- **Rep speed:** when the bar goes still after moving, the fastest upward speed of that
+  movement is the rep's peak speed, if it is at least 0.25 m/s. It goes to shared state
+  for the session's SLOW warning, the "Last set" screen and the session summary.
+- **Tilt:** the gravity direction, smoothed so movement does not shake it, gives the angle
+  of the bar from horizontal. `MOTION_BAR_AXIS` in `motion.c` says which sensor axis runs
+  along the bar (0 = X); change it if the sensor is mounted differently.
+
+**Calibration.** `accel_calibrate` walks through six positions (each axis straight up, then
+straight down), averages 2 s of readings in each and rejects a position if the sensor
+moved. For each axis, offset = (up + down) / 2 and countsPerG = (up - down) / 2. It prints
+a block to paste into `DEFAULT_CALIBRATION`. At rest the total should then read 0.99 to
+1.01 g in any orientation.
+
+**How to check** (these stay in `build/`; copy them to the board yourself):
+
+    sudo ./accel_test              # raw counts and g for X, Y and Z
+    sudo ./accel_calibrate         # the guided six-position calibration
+    sudo ./motion_test             # STILL and vel +0.00 at rest, samples +100 a second, overruns 0
+    sudo ./motion_test reps.csv    # also logs every sample to a CSV file
+    python3 tools/plot_motion.py reps.csv          # on the VM: acceleration, velocity, still periods
+    python3 tools/plot_motion.py reps.csv out.png  # same, saved as a picture
+
+Files: `app/src/motion.c`, `hal/src/accel.c`, `hal/src/adc.c` (MCP3208 over SPI,
+`/dev/spidev0.0`, 250 kHz), `test/accel_test.c`, `test/accel_calibrate.c`,
+`test/motion_test.c`, `tools/plot_motion.py`.
+
+## Session module (ToF sensor, reps, pin alarm, warnings)
+Works out what the lifter is doing from the bar's height, counts reps, sounds the pin
+alarm and gives the form warnings.
+
+**Bar height.** A VL53L1X time-of-flight sensor on the floor under the bar, pointing up,
+reads the distance to the bar every 50 ms (long-distance mode, 50 ms timing budget;
+readings the sensor marks as invalid are skipped). The height puts the bar in a zone:
+
+| Zone | Bar height | Constant in `session.c` |
+|---|---|---|
+| Rack | 900 mm or more | `RACK_THRESHOLD_MM` |
+| Chest | 800 mm or less | `CHEST_THRESHOLD_MM` |
+| Middle | in between | |
+
+A zone only counts after three readings in a row agree (150 ms), so one noisy reading
+cannot count a rep. Measure your own rack and chest heights with `tof_test` and set the
+thresholds a little inside them: rack threshold a little below the rack reading, chest
+threshold a little above the chest reading.
+
+**States** (shown on the OLED and in the status line):
+
+| State | Starts when | What happens |
+|---|---|---|
+| RACKED | the program starts, or 5 s after a set ends | waits; the menu can be opened |
+| LIFTING | the bar leaves the rack zone, or START (GPIO6) is pressed | a rep counts each time the bar reaches the chest zone and comes back up to the rack zone (short beep) |
+| PIN ALARM | the bar stays in the chest zone, moving less than 25 mm, for the pin-alarm time (menu, default 3 s) | the buzzer pulses every 250 ms and the OLED flashes PINNED! until the bar is back in the rack zone |
+| DONE | the bar has been in the rack zone for 10 s, or the pin alarm ended | long beep; reps, best, average and slowest rep speed and the set time are saved for the menu's "Last set" |
+
+**Warnings** (only while LIFTING; a double beep when one turns on, and the OLED's warning
+line shows it until it clears):
+- `! TILT`: the bar's tilt is more than the tilt limit (menu, default 5 deg).
+- `! ARCH`: the back dots are visible and the arch is more than the arch limit (menu,
+  default 30 deg).
+- `! SLOW`: the last rep's peak speed is more than the velocity-loss limit (menu, default
+  20 %) below the set's fastest rep.
+
+**Rep speed.** The ToF counts a rep while the bar is still rising, but the motion module only
+knows that rep's peak speed once the bar stops at the top, about half a second later. So
+each counted rep waits up to 3 s for the next peak the motion module publishes; a rep
+with no pause at the top gets no speed.
+
+**How to check**
+
+    sudo ./i2c_test     # reads the VL53L1X model ID over the shared I2C bus: 0xea 0xcc
+    sudo ./tof_test     # 250 distance readings in mm
+
+Files: `app/src/session.c`, `hal/src/tof.c` and `hal/src/vl53l1x/` (ST's driver),
+`hal/src/i2c_bus.c` (the shared I2C bus: one mutex, so the OLED and the ToF sensor never
+talk over each other), `hal/src/buzzer.c`, `hal/src/buttons.c`, `hal/src/gpio.c` (libgpiod 2).
+
+## Display and menu (OLED, joystick)
+Shows the live numbers on a 128x64 SSD1306 OLED and lets the lifter change the limits
+with a joystick.
+
+**How it works.** The display thread reads the joystick every 30 ms and redraws the screen
+from shared state every 200 ms (straight away after a joystick input). No other module
+touches the OLED: they update shared state and the screen follows. Text is drawn into a
+framebuffer in RAM and sent over I2C in one flush. The screen has 8 lines of 21
+characters; lines 0-1 are the yellow band.
+
+| State | Screen |
+|---|---|
+| RACKED | BENCH READY, "Unrack bar to start", the last set's reps |
+| LIFTING | warning line ("Form OK", or for example "! SLOW ARCH"), big rep count, live velocity, last rep's peak speed, arch (or "Arch -- no markers"), tilt |
+| PIN ALARM | flashing "PINNED!" and "HELP: LIFT THE BAR" |
+| DONE | "SET DONE - SAVED", the reps and the last rep's speed |
+
+**Menu.** Press the joystick while the bar is racked. Up and down pick an item, left and
+right change it, and the change takes effect at once:
+
+| Item | Range (step) | Default |
+|---|---|---|
+| Pin alarm | 1-10 s (0.5) | 3 s |
+| Vel loss | 5-50 % (5) | 20 % |
+| Arch limit | 10-60 deg (1) | 30 deg |
+| Tilt limit | 1-15 deg (0.5) | 5 deg |
+| Last set | press: reps, best, average and slowest speed, time | |
+| Exit | press: back to the live screen | |
+
+The menu closes by itself after 30 s without input and the moment a lift starts, so it can
+never hide the live screen or the pin alarm. The settings go back to the defaults when the
+program restarts.
+
+**Joystick.** Read through the MCP3208 (X on CH3, Y on CH4, about 2048 at rest); the push
+button is GPIO26. Holding a direction repeats it after 0.5 s, then every 0.15 s, so values
+scroll. If up and down are swapped, flip the `#define` in `joystick.h`.
+
+**How to check**
+
+    sudo ./ui_test         # 42 s scripted set that shows every screen
+    sudo ./joystick_test   # raw X/Y and every UP/DOWN/LEFT/RIGHT/PRESS event
+    sudo ./menu_test       # the menu on its own
+
+Files: `app/src/display.c`, `app/src/menu.c`, `hal/src/oled.c`, `hal/src/joystick.c`,
+`hal/src/i2c_bus.c`.
+
 ## Vision module
 The camera does one thing: it measures the lifter's back arch. Reps and the bar zone
 come from the ToF sensor, velocity from the accelerometer; vision reports no bar zone.
@@ -306,3 +471,48 @@ second from a thread at the lowest priority. To see it on the board:
 Files: `hal/src/camera.c` (V4L2 capture), `app/src/vision.cpp` (thread, settings),
 `vision_detect.cpp` (dots and arch from one frame), `vision_feed.cpp` (live feed; the only
 user of OpenCV), `vision_sim.cpp` (test picture). Other modules use `vision.h` only.
+
+## Session summary
+When the program stops (Ctrl+C or `systemctl stop`), every thread is shut down first, then
+a summary of the whole run is printed and saved as `session_YYYY-MM-DD_HH-MM-SS.txt` next
+to the program. For example (made-up numbers):
+
+    Smart Bench Press Analyzer - session summary
+    ============================================
+    Date              : Saturday 2026-11-28
+    Start / end time  : 19:24:32 - 19:25:06 MST
+    Bench session time: 34 s (program running)
+    Time lifting      : 19 s (bar off the rack)
+
+    Number of reps    : 10 in 2 sets
+    Average tilt      : 2.5 deg (max 3.0 deg, while lifting)
+    Average velocity  : 0.48 m/s peak per rep (10 of 10 reps measured)
+      best / slowest  : 0.54 / 0.30 m/s (slowest 44 % below best)
+      first / last    : 0.50 / 0.30 m/s
+      rep-to-rep CV   : 14.5 %
+      Reps consistent : NO (speed varied a lot from rep to rep; slowest rep lost too much speed)
+    Average arch angle: 35.0 deg (max 40.0 deg, back markers seen 75 % of the time, while lifting)
+
+**How it works**
+- main's loop hands it the shared state and the motion status every 50 ms. It keeps only
+  running totals (no samples are stored and nothing is allocated, so there is nothing to
+  free), and only the main thread touches it, so it needs no lock.
+- **Reps and sets:** every increase of the session's rep count is added to a total (the
+  count starts again at 0 for each set); a set is counted each time the bar comes off the
+  rack.
+- **Tilt and arch** are averaged only while the bar is off the rack (over the whole run if no
+  set was ever detected). The arch only uses frames where the back dots were seen.
+- **Rep speed:** each counted rep takes the next peak speed the motion module finishes
+  within 3 s, so a rep needs a short pause at the top to be measured ("10 of 10 reps
+  measured").
+- **Consistent** means the rep-to-rep variation (coefficient of variation, CV) is 10 % or
+  less and the slowest rep is within the menu's velocity-loss limit of the fastest one.
+- It is written after every thread has stopped and the buzzer is off. If the program
+  cannot write next to itself, the file goes to `/var/lib/bench_analyzer/`, then `/tmp`;
+  `BENCH_REPORT_DIR=<folder>` picks the folder.
+
+Run from the NFS folder, `sudo` cannot write there (the NFS export maps root to nobody),
+so the summary lands in `/var/lib/bench_analyzer/` and **`vision.conf` cannot be saved**.
+Fix once on the VM: `chmod 777 ~/ensc351/public/myApps`.
+
+Files: `app/src/session_report.c`, `app/include/session_report.h`.
